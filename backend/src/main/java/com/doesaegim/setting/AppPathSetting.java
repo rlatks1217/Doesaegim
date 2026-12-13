@@ -31,6 +31,11 @@ public class AppPathSetting extends BaseTimeEntity {
         this.projectPath = projectPath;
     }
 
+    public void changePaths(String studyFolderPath, String projectPath) {
+        this.studyFolderPath = studyFolderPath;
+        this.projectPath = projectPath;
+    }
+
     public Integer getId() {
         return id;
     }

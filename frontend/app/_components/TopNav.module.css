@@ -1,0 +1,29 @@
+﻿.nav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 24px;
+  border-bottom: 1px solid #8884;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.tab,
+.active {
+  padding: 14px 16px;
+  text-decoration: none;
+  color: inherit;
+  border-bottom: 3px solid transparent;
+}
+
+.tab:hover {
+  background: #8881;
+}
+
+.active {
+  font-weight: 700;
+  border-bottom-color: #2563eb;
+}
