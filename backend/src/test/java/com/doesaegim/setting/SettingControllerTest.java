@@ -1,12 +1,15 @@
 package com.doesaegim.setting;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.doesaegim.studyfolder.StudyFolderService;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,6 +26,36 @@ class SettingControllerTest {
 
     @MockitoBean
     SettingService service;
+
+    @MockitoBean
+    StudyFolderService studyFolderService;
+
+    @Test
+    void PUT_성공_뒤에_학습_폴더를_다시_읽는다() throws Exception {
+        when(service.update(any())).thenReturn(new SettingUpdateResponse(List.of()));
+        mvc.perform(put("/api/settings").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"studyFolderPath\":\"C:\\\\study\",\"projectPath\":null}"))
+                .andExpect(status().isOk());
+        verify(studyFolderService).refresh();
+    }
+
+    @Test
+    void PUT_실패하면_다시_읽지_않는다() throws Exception {
+        when(service.update(any())).thenThrow(new SettingValidationException("studyFolderPath", "학습 폴더가 없습니다."));
+        mvc.perform(put("/api/settings").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"studyFolderPath\":\"C:\\\\none\",\"projectPath\":null}"))
+                .andExpect(status().isBadRequest());
+        verify(studyFolderService, never()).refresh();
+    }
+
+    @Test
+    void 다시_읽기가_실패해도_저장_응답은_성공이다() throws Exception {
+        when(service.update(any())).thenReturn(new SettingUpdateResponse(List.of()));
+        when(studyFolderService.refresh()).thenThrow(new IllegalStateException("db down"));
+        mvc.perform(put("/api/settings").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"studyFolderPath\":\"C:\\\\study\",\"projectPath\":null}"))
+                .andExpect(status().isOk());
+    }
 
     @Test
     void GET은_설정과_claudeCode를_돌려준다() throws Exception {

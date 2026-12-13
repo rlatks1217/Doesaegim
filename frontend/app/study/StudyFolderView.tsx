@@ -1,0 +1,182 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import styles from "./study.module.css";
+import {
+  STATE_LABELS,
+  fileNameOf,
+  folderOf,
+  isStudyFolderResponse,
+  type StudyFile,
+  type StudyFolderResponse,
+} from "../_lib/studyFolder";
+
+const GENERAL_ERROR = "서버에 연결하지 못했습니다.";
+
+type Group = { folder: string; files: StudyFile[] };
+
+// 학습 폴더 바로 아래 파일(folder "")을 맨 앞에 두고,
+// 나머지는 받은 순서대로 처음 나온 폴더 차례를 따른다.
+function groupByFolder(files: StudyFile[]): Group[] {
+  const map = new Map<string, StudyFile[]>();
+  for (const f of files) {
+    const folder = folderOf(f.path);
+    const list = map.get(folder);
+    if (list) list.push(f);
+    else map.set(folder, [f]);
+  }
+  const groups: Group[] = [];
+  const root = map.get("");
+  if (root) groups.push({ folder: "", files: root });
+  // 폴더 이름순. path 순서만 따르면 "java/concurrency"가 "java"보다 먼저 나온다.
+  const folders = [...map.keys()].filter((f) => f !== "").sort();
+  for (const folder of folders) {
+    groups.push({ folder, files: map.get(folder)! });
+  }
+  return groups;
+}
+
+function FileRow({ file }: { file: StudyFile }) {
+  const conflict = file.conflictPaths.length > 0;
+  return (
+    <li className={styles.item}>
+      <div className={styles.row}>
+        <span>{fileNameOf(file.path)}</span>
+        <span className={styles.state}>
+          {STATE_LABELS[file.state]}
+          {conflict && <span className={styles.conflictTag}> · id 충돌</span>}
+        </span>
+      </div>
+      {file.errorMessage && <p className={styles.detail}>{file.errorMessage}</p>}
+      {conflict && (
+        <p className={styles.conflict}>
+          같은 id를 가진 파일: {file.conflictPaths.join(", ")}
+        </p>
+      )}
+    </li>
+  );
+}
+
+export default function StudyFolderView() {
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [data, setData] = useState<StudyFolderResponse | null>(null);
+  const [generalError, setGeneralError] = useState<string | null>(null);
+
+  async function load(url: string, init?: RequestInit): Promise<void> {
+    try {
+      const res = await fetch(url, init);
+      const body: unknown = res.ok ? await res.json() : null;
+      if (isStudyFolderResponse(body)) {
+        setData(body);
+        setGeneralError(null);
+      } else {
+        setData(null);
+        setGeneralError(GENERAL_ERROR);
+      }
+    } catch {
+      setData(null);
+      setGeneralError(GENERAL_ERROR);
+    }
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/study-folder");
+        const body: unknown = res.ok ? await res.json() : null;
+        if (cancelled) return;
+        if (isStudyFolderResponse(body)) setData(body);
+        else setGeneralError(GENERAL_ERROR);
+      } catch {
+        if (!cancelled) setGeneralError(GENERAL_ERROR);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function handleRefresh() {
+    setRefreshing(true);
+    await load("/api/study-folder/refresh", { method: "POST" });
+    setRefreshing(false);
+  }
+
+  const groups = data ? groupByFolder(data.files) : [];
+
+  return (
+    <>
+      <div className={styles.header}>
+        <h1>학습 폴더</h1>
+        <button
+          type="button"
+          onClick={handleRefresh}
+          disabled={loading || refreshing}
+          className={styles.button}
+        >
+          {refreshing ? "읽는 중…" : "새로고침"}
+        </button>
+      </div>
+
+      {loading && <p>불러오는 중…</p>}
+
+      {generalError && (
+        <p role="alert" className={styles.error}>
+          {generalError}
+        </p>
+      )}
+
+      {data && data.folderStatus === "NOT_FOUND" && (
+        <p>
+          학습 폴더를 찾을 수 없음 <Link href="/settings">설정 화면으로 가기</Link>
+        </p>
+      )}
+
+      {data &&
+        data.folderStatus === "OK" &&
+        data.files.length === 0 &&
+        data.missingConcepts.length === 0 && (
+          <p>학습 폴더에 .md 파일이 없습니다.</p>
+        )}
+
+      {data && data.folderStatus === "OK" && (
+        <>
+          {groups.map((g) => (
+            <section key={g.folder} className={styles.group}>
+              {g.folder !== "" && <h2 className={styles.groupTitle}>{g.folder}</h2>}
+              <ul className={styles.list}>
+                {g.files.map((f) => (
+                  <FileRow key={f.path} file={f} />
+                ))}
+              </ul>
+            </section>
+          ))}
+
+          {data.missingConcepts.length > 0 && (
+            <section className={styles.group}>
+              <h2 className={styles.groupTitle}>기록을 찾을 수 없음</h2>
+              <ul className={styles.list}>
+                {data.missingConcepts.map((m) => {
+                  const folder = m.lastKnownPath ? folderOf(m.lastKnownPath) : "";
+                  return (
+                    <li key={m.id} className={styles.item}>
+                      {m.conceptName}
+                      {folder !== "" && (
+                        <span className={styles.muted}> ({folder} 폴더)</span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+        </>
+      )}
+    </>
+  );
+}

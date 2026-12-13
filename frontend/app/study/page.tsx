@@ -1,3 +1,5 @@
-﻿export default function Page() {
-  return <h1>학습 폴더</h1>;
+﻿import StudyFolderView from "./StudyFolderView";
+
+export default function Page() {
+  return <StudyFolderView />;
 }

@@ -1,0 +1,204 @@
+package com.doesaegim.studyfolder;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.doesaegim.concept.Concept;
+import com.doesaegim.concept.ConceptRepository;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDateTime;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.annotation.Transactional;
+
+/** 실제 MySQL로 6절 표의 각 경우를 확인한다. @Transactional이라 테스트 끝에 롤백된다. */
+@SpringBootTest
+@Transactional
+class ConceptSyncServiceTest {
+
+    @Autowired
+    ConceptSyncService sync;
+
+    @Autowired
+    ConceptRepository repository;
+
+    @Autowired
+    StudyFolderReader reader;
+
+    @TempDir
+    Path root;
+
+    void write(String relative, String content) throws Exception {
+        Path file = root.resolve(relative);
+        Files.createDirectories(file.getParent());
+        Files.write(file, content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    String registered(String id) {
+        return "---\nid: " + id + "\ntags: [a]\n---\n본문";
+    }
+
+    void syncFolder() {
+        sync.sync(reader.read(root));
+        repository.flush();
+    }
+
+    Concept row(String id) {
+        return repository.findById(id).orElseThrow();
+    }
+
+    @Test
+    void 파일이_1개이고_행이_없으면_넣는다() throws Exception {
+        write("jpa/JPA N+1 문제.md", registered("c-9101"));
+
+        syncFolder();
+
+        Concept c = row("c-9101");
+        assertThat(c.getConceptName()).isEqualTo("JPA N+1 문제");
+        assertThat(c.getLastKnownPath()).isEqualTo("jpa/JPA N+1 문제.md");
+        assertThat(c.getCreateDt()).isNotNull();
+        assertThat(c.getUpdateDt()).isNull();
+        assertThat(c.getDeleteDt()).isNull();
+    }
+
+    @Test
+    void 파일이_1개이고_행이_있으면_이름과_경로를_갱신한다() throws Exception {
+        repository.saveAndFlush(new Concept("c-9102", "옛 이름", "old/옛 이름.md"));
+        write("new/새 이름.md", registered("c-9102"));
+
+        syncFolder();
+
+        Concept c = row("c-9102");
+        assertThat(c.getConceptName()).isEqualTo("새 이름");
+        assertThat(c.getLastKnownPath()).isEqualTo("new/새 이름.md");
+        assertThat(c.getUpdateDt()).isNotNull();
+    }
+
+    @Test
+    void META_ERROR_파일도_이름과_경로를_갱신한다() throws Exception {
+        repository.saveAndFlush(new Concept("c-9103", "옛 이름", "old.md"));
+        write("sub/깨진 메타.md", "---\nid: c-9103\ntags: [Java, 동시성\n---\n");
+
+        syncFolder();
+
+        Concept c = row("c-9103");
+        assertThat(c.getConceptName()).isEqualTo("깨진 메타");
+        assertThat(c.getLastKnownPath()).isEqualTo("sub/깨진 메타.md");
+    }
+
+    @Test
+    void 이름과_경로가_같으면_update_dt가_바뀌지_않는다() throws Exception {
+        write("same.md", registered("c-9104"));
+        syncFolder();
+        assertThat(row("c-9104").getUpdateDt()).isNull();
+
+        syncFolder();
+        syncFolder();
+
+        assertThat(row("c-9104").getUpdateDt()).isNull();
+    }
+
+    @Test
+    void 충돌이면_기존_행은_바꾸지_않는다() throws Exception {
+        repository.saveAndFlush(new Concept("c-9105", "원래 이름", "orig/원래 이름.md"));
+        write("a/하나.md", registered("c-9105"));
+        write("b/둘.md", registered("c-9105"));
+
+        syncFolder();
+
+        Concept c = row("c-9105");
+        assertThat(c.getConceptName()).isEqualTo("원래 이름");
+        assertThat(c.getLastKnownPath()).isEqualTo("orig/원래 이름.md");
+        assertThat(c.getUpdateDt()).isNull();
+    }
+
+    @Test
+    void 충돌이고_새_행이면_경로_사전순_첫_파일_값을_쓴다() throws Exception {
+        write("b/둘.md", registered("c-9106"));
+        write("a/하나.md", registered("c-9106"));
+        write("c/셋.md", registered("c-9106"));
+
+        syncFolder();
+
+        Concept c = row("c-9106");
+        assertThat(c.getConceptName()).isEqualTo("하나");
+        assertThat(c.getLastKnownPath()).isEqualTo("a/하나.md");
+    }
+
+    @Test
+    void 파일이_없는_행은_그대로_둔다() throws Exception {
+        repository.saveAndFlush(new Concept("c-9107", "사라진 개념", "gone/사라진 개념.md"));
+        write("other.md", registered("c-9108"));
+
+        syncFolder();
+
+        Concept c = row("c-9107");
+        assertThat(c.getConceptName()).isEqualTo("사라진 개념");
+        assertThat(c.getLastKnownPath()).isEqualTo("gone/사라진 개념.md");
+        assertThat(c.getUpdateDt()).isNull();
+        assertThat(c.getDeleteDt()).isNull();
+    }
+
+    @Test
+    void id를_읽을_수_없거나_FOREIGN_ID_파일은_DB에_넣지_않는다() throws Exception {
+        long before = repository.count();
+        write("foreign.md", "---\nid: C-9109\ntags: [a]\n---\n");
+        write("unregistered.md", "본문");
+        write("shape.md", "---\nid: [c-9110]\n---\n");
+        Files.write(root.resolve("broken.md"), new byte[] {(byte) 0xC3, (byte) 0x28});
+
+        syncFolder();
+
+        assertThat(repository.count()).isEqualTo(before);
+    }
+
+    @Test
+    void 학습_폴더에_접근할_수_없으면_아무것도_바꾸지_않는다() throws Exception {
+        repository.saveAndFlush(new Concept("c-9111", "이름", "a.md"));
+        long before = repository.count();
+
+        sync.sync(reader.read(root.resolve("missing")));
+        repository.flush();
+
+        assertThat(repository.count()).isEqualTo(before);
+        assertThat(row("c-9111").getUpdateDt()).isNull();
+    }
+
+    @Test
+    void delete_dt가_있는_행은_건드리지_않는다() throws Exception {
+        Concept deleted = repository.saveAndFlush(new Concept("c-9112", "삭제된 개념", "old.md"));
+        markDeleted(deleted);
+        write("new/새 이름.md", registered("c-9112"));
+
+        syncFolder();
+
+        Concept c = row("c-9112");
+        assertThat(c.getConceptName()).isEqualTo("삭제된 개념");
+        assertThat(c.getLastKnownPath()).isEqualTo("old.md");
+        assertThat(c.getDeleteDt()).isNotNull();
+    }
+
+    @Test
+    void 삭제되지_않은_개념만_id_순으로_조회한다() throws Exception {
+        repository.saveAndFlush(new Concept("c-9114", "b", "b.md"));
+        repository.saveAndFlush(new Concept("c-9113", "a", "a.md"));
+        Concept deleted = repository.saveAndFlush(new Concept("c-9115", "d", "d.md"));
+        markDeleted(deleted);
+
+        assertThat(repository.findByDeleteDtIsNullOrderByIdAsc()).extracting(Concept::getId)
+                .contains("c-9113", "c-9114")
+                .doesNotContain("c-9115")
+                .isSorted();
+    }
+
+    /** delete_dt를 쓰는 변경 메서드는 아직 없다(기록 삭제는 다음 기능). 테스트에서만 필드를 직접 채운다. */
+    private void markDeleted(Concept concept) throws Exception {
+        var field = Concept.class.getDeclaredField("deleteDt");
+        field.setAccessible(true);
+        field.set(concept, LocalDateTime.now());
+        repository.flush();
+    }
+}

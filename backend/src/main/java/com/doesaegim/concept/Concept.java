@@ -34,6 +34,16 @@ public class Concept extends BaseTimeEntity {
         this.lastKnownPath = lastKnownPath;
     }
 
+    /** 파일에서 읽은 이름과 경로로 맞춘다. 값이 같으면 아무것도 바꾸지 않아 update_dt도 그대로다. */
+    public void syncNameAndPath(String conceptName, String lastKnownPath) {
+        if (!this.conceptName.equals(conceptName)) {
+            this.conceptName = conceptName;
+        }
+        if (!this.lastKnownPath.equals(lastKnownPath)) {
+            this.lastKnownPath = lastKnownPath;
+        }
+    }
+
     public String getId() {
         return id;
     }

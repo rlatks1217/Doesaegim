@@ -1,0 +1,76 @@
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.button {
+  padding: 8px 20px;
+  font-size: 1rem;
+  border: 0;
+  border-radius: 4px;
+  background: #2563eb;
+  color: #fff;
+  cursor: pointer;
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.error {
+  color: #b91c1c;
+  margin: 0;
+}
+
+.group {
+  margin-top: 20px;
+}
+
+.groupTitle {
+  margin: 0 0 6px;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 16px;
+}
+
+.item {
+  padding: 4px 0;
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.state {
+  white-space: nowrap;
+}
+
+.detail {
+  margin: 2px 0 0;
+  font-size: 0.85rem;
+  opacity: 0.7;
+}
+
+.conflict {
+  margin: 2px 0 0;
+  font-size: 0.85rem;
+  color: #b91c1c;
+}
+
+.conflictTag {
+  color: #b91c1c;
+}
+
+.muted {
+  opacity: 0.7;
+}
