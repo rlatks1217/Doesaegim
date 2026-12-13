@@ -1,0 +1,17 @@
+spring:
+  application:
+    name: doesaegim
+  config:
+    # 저장소 루트의 .env(DB 비밀번호)를 읽는다. backend/에서 실행해도, 루트에서 실행해도 찾게 두 곳을 본다.
+    import:
+      - optional:file:./.env[.properties]
+      - optional:file:../.env[.properties]
+  datasource:
+    url: jdbc:mysql://localhost:3306/doesaegim
+    username: doesaegim
+    password: ${MYSQL_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      # 테이블은 Flyway만 만들고 고친다. Hibernate는 엔티티와 테이블이 맞는지만 검사한다.
+      ddl-auto: validate
