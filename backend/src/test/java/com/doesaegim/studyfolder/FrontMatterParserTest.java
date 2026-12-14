@@ -296,4 +296,46 @@ class FrontMatterParserTest {
         assertThat(r.id()).isEqualTo("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0007");
         assertThat(r.tags()).containsExactly("a");
     }
+
+    @Test
+    void 값이_빈_id_줄은_id_줄이_없는_것과_같다() {
+        for (String idLine : List.of("id:", "id: ", "id: \"\"", "id: ''", "id: null", "id: Null", "id: NULL", "id: ~", "id: # 나중에")) {
+            FrontMatterParser.Result r = parse(idLine, "tags: [a]");
+            assertThat(r.metaError()).as(idLine).isFalse();
+            assertThat(r.idLinePresent()).as(idLine).isFalse();
+            assertThat(r.id()).as(idLine).isNull();
+            assertThat(r.tags()).as(idLine).containsExactly("a");
+        }
+    }
+
+    @Test
+    void 따옴표로_감싼_null은_빈_값이_아니라_형식이_다른_id() {
+        for (String idLine : List.of("id: \"null\"", "id: '~'")) {
+            FrontMatterParser.Result r = parse(idLine, "tags: [a]");
+            assertThat(r.metaError()).as(idLine).isFalse();
+            assertThat(r.idLinePresent()).as(idLine).isTrue();
+            assertThat(r.id()).as(idLine).isNull();
+        }
+    }
+
+    @Test
+    void 값이_빈_id_줄이_두_개면_모양_오류() {
+        assertThat(parse("id:", "id:", "tags: [a]").metaError()).isTrue();
+    }
+
+    @Test
+    void 값이_빈_tags_줄은_태그_없음() {
+        for (String tagsLine : List.of("tags: null", "tags: Null", "tags: NULL", "tags: ~", "tags: \"\"", "tags: ''")) {
+            FrontMatterParser.Result r = parse("id: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a5b34", tagsLine);
+            assertThat(r.metaError()).as(tagsLine).isFalse();
+            assertThat(r.tags()).as(tagsLine).isEmpty();
+        }
+    }
+
+    @Test
+    void 따옴표로_감싼_null_태그는_글자_그대로_태그_하나() {
+        FrontMatterParser.Result r = parse("id: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a5b34", "tags: \"null\"");
+        assertThat(r.metaError()).isFalse();
+        assertThat(r.tags()).containsExactly("null");
+    }
 }

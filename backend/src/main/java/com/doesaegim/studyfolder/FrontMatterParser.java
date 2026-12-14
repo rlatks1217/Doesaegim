@@ -77,6 +77,7 @@ final class FrontMatterParser {
         Set<Integer> lineTagsLines = new java.util.TreeSet<>();
         boolean idLinePresent = false;
         boolean idBad = false;
+        boolean idEmpty = false;
         String idValue = null;
         List<String> tags = new ArrayList<>();
 
@@ -97,6 +98,8 @@ final class FrontMatterParser {
                 String value = parseLineScalar(rest);
                 if (value == null || nextLineIsIndented(body, i + 1)) {
                     idBad = true;
+                } else if (isEmptyValue(rest)) {
+                    idEmpty = true;
                 } else {
                     idValue = value;
                 }
@@ -135,6 +138,11 @@ final class FrontMatterParser {
             if (yaml.hasMergeKey()) {
                 idBad = true;
             }
+        }
+
+        // 값이 빈 id 줄(id:, id: "", id: null, id: ~)은 id가 없는 것과 같다. 등록할 때 그 줄에 값을 채운다.
+        if (idEmpty && !idBad) {
+            idLinePresent = false;
         }
 
         String id = null;
@@ -230,6 +238,10 @@ final class FrontMatterParser {
         }
         if (stripped.startsWith("[")) {
             return parseFlowList(stripped);
+        }
+        // tags: null, tags: ~, tags: "" 는 YAML에서 값 없음이다. 태그 없음으로 본다.
+        if (isEmptyValue(stripped)) {
+            return List.of();
         }
         String value = parseLineScalar(stripped);
         return value == null ? null : List.of(value);
@@ -381,6 +393,22 @@ final class FrontMatterParser {
     }
 
     /** 따옴표 없는 값. YAML 표시 문자로 시작하면 허용 모양 밖(null). */
+    /** 한 줄 값이 비었는가: 아무것도 없음, "", '', 따옴표 없는 null·Null·NULL·~ (YAML에서 값 없음). */
+    private static boolean isEmptyValue(String raw) {
+        String s = raw.strip();
+        if (s.isEmpty() || s.startsWith("#")) {
+            return true;
+        }
+        if (s.charAt(0) == '"' || s.charAt(0) == '\'') {
+            String quoted = parseLineScalar(raw);
+            return quoted != null && quoted.isEmpty();
+        }
+        String plain = parsePlain(stripComment(s));
+        return plain != null && (plain.isEmpty() || EMPTY_WORDS.contains(plain));
+    }
+
+    private static final Set<String> EMPTY_WORDS = Set.of("null", "Null", "NULL", "~");
+
     private static String parsePlain(String s) {
         if (s.isEmpty()) {
             return "";

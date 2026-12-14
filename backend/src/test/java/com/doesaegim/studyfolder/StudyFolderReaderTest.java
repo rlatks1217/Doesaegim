@@ -42,6 +42,7 @@ class StudyFolderReaderTest {
         write("registered.md", "---\nid: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0001\ntags: [Java]\n---\n본문");
         write("incomplete.md", "---\nid: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0002\ntags: []\n---\n본문");
         write("unregistered.md", "# 제목\n본문");
+        write("empty-id.md", "---\nid:\ntags: []\n---\n본문");
         write("foreign.md", "---\nid: 20240311-note\ntags: [a]\n---\n본문");
         write("meta-error.md", "---\nid: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0005\ntags: [Java, 동시성\n---\n본문");
         write("broken.md", new byte[] {(byte) 0xC3, (byte) 0x28, 'a'});
@@ -58,6 +59,7 @@ class StudyFolderReaderTest {
         assertThat(file(index, "incomplete.md").id()).isEqualTo("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0002");
 
         assertThat(file(index, "unregistered.md").state()).isEqualTo(NoteState.UNREGISTERED);
+        assertThat(file(index, "empty-id.md").state()).isEqualTo(NoteState.UNREGISTERED);
         assertThat(file(index, "unregistered.md").id()).isNull();
         assertThat(file(index, "unregistered.md").errorMessage()).isNull();
 
