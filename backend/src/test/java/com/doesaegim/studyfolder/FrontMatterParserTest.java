@@ -359,4 +359,33 @@ class FrontMatterParserTest {
         assertThat(r.metaError()).isFalse();
         assertThat(r.tags()).containsExactly("null");
     }
-}
+
+    // ---- 본문 경계 (parse와 같은 규칙) ----
+
+    @Test
+    void bodyStart는_닫는_구분선_줄과_그_줄바꿈_바로_뒤다() {
+        assertThat(FrontMatterParser.bodyStart("---\na: 1\n---\n본문")).isEqualTo("---\na: 1\n---\n".length());
+        assertThat(FrontMatterParser.bodyStart("---\r\na: 1\r\n---\r\n본문")).isEqualTo("---\r\na: 1\r\n---\r\n".length());
+        assertThat(FrontMatterParser.bodyStart("---\ra: 1\r---\r본문")).isEqualTo("---\ra: 1\r---\r".length());
+        assertThat(FrontMatterParser.bodyStart("---\n---")).isEqualTo(7);
+        assertThat(FrontMatterParser.bodyStart("---\na: 1\n---\n---\n")).isEqualTo("---\na: 1\n---\n".length());
+    }
+
+    @Test
+    void bodyStart는_front_matter가_없으면_0이다() {
+        assertThat(FrontMatterParser.bodyStart("")).isZero();
+        assertThat(FrontMatterParser.bodyStart("본문\n---\n")).isZero();
+        assertThat(FrontMatterParser.bodyStart("---\n닫지 않음\n")).isZero();
+        assertThat(FrontMatterParser.bodyStart("\n---\na: 1\n---\n")).isZero();
+    }
+
+    @Test
+    void bodyStart가_있는_글은_parse도_front_matter로_읽고_없는_글은_NONE이다() {
+        String with = "---\nid: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0001\ntags: [x]\n---\n본문";
+        String without = "---\nid: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0001\n본문";
+
+        assertThat(FrontMatterParser.bodyStart(with)).isPositive();
+        assertThat(FrontMatterParser.parse(with).idLinePresent()).isTrue();
+        assertThat(FrontMatterParser.bodyStart(without)).isZero();
+        assertThat(FrontMatterParser.parse(without)).isSameAs(FrontMatterParser.Result.NONE);
+    }}

@@ -52,20 +52,12 @@ final class FrontMatterParser {
 
     /** text는 BOM을 뺀 파일 전체 내용. */
     static Result parse(String text) {
+        Boundary boundary = locate(text);
+        if (boundary == null) {
+            return Result.NONE; // 첫 줄이 ---가 아니거나 닫는 ---가 없으면 front matter가 없는 파일
+        }
         String[] split = text.split("\r\n|\n|\r", -1);
-        if (!isDelimiter(split[0])) {
-            return Result.NONE;
-        }
-        int end = -1;
-        for (int i = 1; i < split.length; i++) {
-            if (isDelimiter(split[i])) {
-                end = i;
-                break;
-            }
-        }
-        if (end < 0) {
-            return Result.NONE; // 닫는 ---가 없으면 front matter가 없는 파일
-        }
+        int end = boundary.closeLine();
         List<String> body = List.of(split).subList(1, end);
 
         YamlCheck yaml = checkYaml(String.join("\n", body));
@@ -157,6 +149,43 @@ final class FrontMatterParser {
             return new Result(true, message, idLinePresent, id, List.of());
         }
         return new Result(false, null, idLinePresent, id, normalizeTags(tags));
+    }
+
+    private static final Pattern LINE_BREAK = Pattern.compile("\r\n|\n|\r");
+
+    /** front matter의 닫는 --- 줄 번호(0부터)와, 본문이 시작하는 위치(그 줄의 줄바꿈 바로 뒤, 줄바꿈이 없으면 text 끝). */
+    private record Boundary(int closeLine, int bodyStart) {
+    }
+
+    /** front matter 경계를 찾는 유일한 곳이다. parse와 bodyStart가 같이 쓴다. 없으면 null. */
+    private static Boundary locate(String text) {
+        Matcher m = LINE_BREAK.matcher(text);
+        int pos = 0;
+        int lineNo = 0;
+        while (true) {
+            boolean found = m.find(pos);
+            int lineEnd = found ? m.start() : text.length();
+            int next = found ? m.end() : text.length();
+            String line = text.substring(pos, lineEnd);
+            if (lineNo == 0) {
+                if (!isDelimiter(line)) {
+                    return null;
+                }
+            } else if (isDelimiter(line)) {
+                return new Boundary(lineNo, next);
+            }
+            if (!found) {
+                return null;
+            }
+            pos = next;
+            lineNo++;
+        }
+    }
+
+    /** 본문이 시작하는 위치. text는 BOM을 뺀 파일 전체 내용이다. front matter가 없으면 0. */
+    static int bodyStart(String text) {
+        Boundary boundary = locate(text);
+        return boundary == null ? 0 : boundary.bodyStart();
     }
 
     /** 비교용 키: trim → NFC → 소문자(Locale.ROOT). */

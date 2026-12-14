@@ -4,12 +4,15 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import styles from "./file.module.css";
+import NoteBody from "./NoteBody";
 import {
   STATE_LABELS,
+  errorFieldOf,
   isMessageResponse,
   isRegisterForm,
   isStudyFileDetail,
-  isTagsErrorResponse,
+  isTagsResponse,
+  type EditRequest,
   type RegisterForm,
   type RegisterRequest,
   type StudyFileDetail,
@@ -45,7 +48,7 @@ async function request<T>(
         error: {
           status: res.status,
           message: body.message,
-          field: isTagsErrorResponse(body) ? "tags" : null,
+          field: errorFieldOf(body),
         },
       };
     }
@@ -109,7 +112,9 @@ function TagEditor({
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.nativeEvent.isComposing) return;
+    // 한글 조합 중의 Enter는 글자 확정용이다. 일부 브라우저는 조합이 끝난 직후의
+    // keydown에서 isComposing이 false여도 keyCode를 229로 준다.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === "Enter") {
       e.preventDefault();
       addTags([input]);
@@ -193,7 +198,15 @@ function FileScreen({ path }: { path: string }) {
   const [loading, setLoading] = useState(true);
   const [file, setFile] = useState<StudyFileDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  const [editing, setEditing] = useState(false);
+  const [draftBody, setDraftBody] = useState("");
+  const [editSuggestions, setEditSuggestions] = useState<string[]>([]);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editTagError, setEditTagError] = useState<string | null>(null);
+  const [editBodyError, setEditBodyError] = useState<string | null>(null);
 
   const [opening, setOpening] = useState(false);
   const [form, setForm] = useState<RegisterForm | null>(null);
@@ -228,9 +241,114 @@ function FileScreen({ path }: { path: string }) {
     setTagError(null);
   }
 
+  function closeEdit() {
+    setEditing(false);
+    setEditError(null);
+    setEditTagError(null);
+    setEditBodyError(null);
+  }
+
+  const tagsEditable =
+    file !== null && (file.state === "REGISTERED" || file.state === "INCOMPLETE");
+  const canEdit =
+    file !== null && file.state !== "UNREADABLE" && file.bodyEditable;
+
+  // 줄바꿈 차이(CRLF/LF)만으로 "고쳤다"고 보지 않는다.
+  const lf = (s: string) => s.replace(/\r\n?/g, "\n");
+  // 태그를 바꾼 경우에만 서버로 보낸다. 안 바꾼 태그를 보내면 서버가 검사·정리하면서
+  // tags 줄을 다시 쓰거나(앞뒤 공백), 쓸 수 없는 문자로 본문 저장까지 막을 수 있다.
+  const tagsChanged =
+    tagsEditable &&
+    file !== null &&
+    (tags.length !== file.tags.length || tags.some((t, i) => t !== file.tags[i]));
+  const dirty =
+    editing &&
+    file !== null &&
+    (lf(draftBody) !== lf(file.body ?? "") || tagsChanged);
+
+  useEffect(() => {
+    if (!dirty) return;
+    function warn(e: BeforeUnloadEvent) {
+      e.preventDefault();
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  async function openEdit() {
+    if (!file) return;
+    setSuccess(null);
+    setFormError(null);
+    setDraftBody(file.body ?? "");
+    setTags(file.tags);
+    setEditSuggestions([]);
+    closeEdit();
+    setEditing(true);
+    if (tagsEditable) {
+      const r = await request("/api/study-folder/tags", undefined, isTagsResponse);
+      if (r.ok) setEditSuggestions(r.data.tags);
+    }
+  }
+
+  function cancelEdit() {
+    if (dirty && !window.confirm("고친 내용을 버릴까요?")) return;
+    closeEdit();
+  }
+
+  async function reloadAfterConflict() {
+    if (!window.confirm("고친 내용을 버리고 다시 불러올까요?")) return;
+    closeEdit();
+    await reload();
+  }
+
+  async function saveEdit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!file) return;
+    setEditSaving(true);
+    setEditError(null);
+    setEditTagError(null);
+    setEditBodyError(null);
+    // 바꾸지 않았으면 원래 본문을 그대로 보낸다. 바꿨고 원래 CRLF였다면 CRLF로 돌려 보낸다.
+    const original = file.body ?? "";
+    let body = original;
+    if (lf(draftBody) !== lf(original)) {
+      body = original.includes("\r\n")
+        ? lf(draftBody).replace(/\n/g, "\r\n")
+        : lf(draftBody);
+    }
+    const payload: EditRequest = {
+      path: file.path,
+      hash: file.hash,
+      body,
+      tags: tagsChanged ? tags : null,
+    };
+    const r = await request(
+      "/api/study-folder/file",
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      isStudyFileDetail,
+    );
+    if (r.ok) {
+      setFile(r.data);
+      setLoadError(null);
+      closeEdit();
+      setSuccess("저장했습니다.");
+    } else if (r.error.status === 400 && r.error.field === "tags") {
+      setEditTagError(r.error.message);
+    } else if (r.error.status === 400 && r.error.field === "body") {
+      setEditBodyError(r.error.message);
+    } else {
+      setEditError(r.error.message);
+    }
+    setEditSaving(false);
+  }
+
   async function reload() {
     closeForm();
-    setSuccess(false);
+    setSuccess(null);
     const r = await request(fileUrl, undefined, isStudyFileDetail);
     if (r.ok) {
       setFile(r.data);
@@ -243,7 +361,7 @@ function FileScreen({ path }: { path: string }) {
 
   async function openForm() {
     setOpening(true);
-    setSuccess(false);
+    setSuccess(null);
     setFormError(null);
     setTagError(null);
     const r = await request(
@@ -280,7 +398,7 @@ function FileScreen({ path }: { path: string }) {
       setFile(r.data);
       setLoadError(null);
       closeForm();
-      setSuccess(true);
+      setSuccess("등록했습니다.");
     } else if (r.error.status === 400 && r.error.field === "tags") {
       setTagError(r.error.message);
     } else {
@@ -294,7 +412,14 @@ function FileScreen({ path }: { path: string }) {
   return (
     <>
       <p>
-        <Link href="/study">← 학습 폴더</Link>
+        <Link
+          href="/study"
+          onClick={(e) => {
+            if (dirty && !window.confirm("고친 내용을 버릴까요?")) e.preventDefault();
+          }}
+        >
+          ← 학습 폴더
+        </Link>
       </p>
       <h1 className={styles.path}>{path}</h1>
 
@@ -318,9 +443,17 @@ function FileScreen({ path }: { path: string }) {
               태그: {file.tags.length > 0 ? file.tags.join(", ") : "없음"}
             </p>
           )}
-          {success && <p className={styles.success}>등록했습니다.</p>}
+          {success && <p className={styles.success}>{success}</p>}
 
-          {file.state === "UNREGISTERED" && !form && (
+          {canEdit && !form && !editing && (
+            <p>
+              <button type="button" className={styles.subButton} onClick={openEdit}>
+                고치기
+              </button>
+            </p>
+          )}
+
+          {file.state === "UNREGISTERED" && !form && !editing && (
             <button
               type="button"
               className={styles.button}
@@ -331,10 +464,90 @@ function FileScreen({ path }: { path: string }) {
             </button>
           )}
 
-          {file.state === "UNREGISTERED" && !form && formError && (
+          {file.state === "UNREGISTERED" && !form && !editing && formError && (
             <ErrorLine message={formError} />
           )}
         </section>
+      )}
+
+      {file && editing && (
+        <form onSubmit={saveEdit} className={styles.editForm}>
+          {editError && (
+            <div className={styles.formError}>
+              <ErrorLine message={editError} />
+              {editError.startsWith(HASH_MISMATCH_PREFIX) && (
+                <button
+                  type="button"
+                  className={styles.subButton}
+                  onClick={reloadAfterConflict}
+                  disabled={editSaving}
+                >
+                  다시 불러오기
+                </button>
+              )}
+            </div>
+          )}
+
+          <p className={styles.muted}>
+            이름은 Obsidian에서 바꾼 뒤 새로고침하세요.
+          </p>
+
+          {tagsEditable && (
+            <div className={styles.field}>
+              <label htmlFor="tagInput" className={styles.label}>
+                태그
+              </label>
+              <TagEditor
+                tags={tags}
+                suggestions={editSuggestions}
+                onChange={setTags}
+                disabled={editSaving}
+              />
+              {editTagError && (
+                <p role="alert" className={styles.error}>
+                  {editTagError}
+                </p>
+              )}
+            </div>
+          )}
+
+          <div className={styles.field}>
+            <label htmlFor="bodyInput" className={styles.label}>
+              본문
+            </label>
+            <textarea
+              id="bodyInput"
+              className={styles.bodyInput}
+              rows={24}
+              value={draftBody}
+              disabled={editSaving}
+              onChange={(e) => setDraftBody(e.target.value)}
+            />
+            {editBodyError && (
+              <p role="alert" className={styles.error}>
+                {editBodyError}
+              </p>
+            )}
+          </div>
+
+          <div className={styles.actions}>
+            <button type="submit" className={styles.button} disabled={editSaving}>
+              {editSaving ? "저장 중…" : "저장"}
+            </button>
+            <button
+              type="button"
+              className={styles.subButton}
+              disabled={editSaving}
+              onClick={cancelEdit}
+            >
+              취소
+            </button>
+          </div>
+        </form>
+      )}
+
+      {file && !editing && file.body !== null && file.body.trim() !== "" && (
+        <NoteBody body={file.body} />
       )}
 
       {file && form && (

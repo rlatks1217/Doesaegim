@@ -1,10 +1,6 @@
 package com.doesaegim.studyfolder;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.CodingErrorAction;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -115,14 +111,8 @@ public class StudyFolderReader {
         String conceptName = conceptNameOf(fileName);
         byte[] hash = sha256(bytes);
 
-        String text;
-        try {
-            text = StandardCharsets.UTF_8.newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(bytes))
-                    .toString();
-        } catch (CharacterCodingException e) {
+        String text = NoteText.decode(bytes);
+        if (text == null) {
             return new NoteFile(relativePath, NoteState.UNREADABLE, null, conceptName, List.of(), hash,
                     UNREADABLE_MESSAGE);
         }

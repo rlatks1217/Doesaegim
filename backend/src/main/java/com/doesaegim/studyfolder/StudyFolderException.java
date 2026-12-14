@@ -11,6 +11,12 @@ public class StudyFolderException extends RuntimeException {
     static final String HASH_MISMATCH = "다른 곳에서 파일이 바뀌었습니다. 다시 불러오세요";
     static final String UNSAFE_META = "메타정보를 안전하게 쓸 수 없어 저장하지 않았습니다.";
     static final String WRITE_FAILED = "다른 프로그램이 파일을 쓰고 있습니다. 다시 시도하세요";
+    static final String EDIT_UNREADABLE = "UTF-8 문서가 아니어서 고칠 수 없습니다.";
+    static final String TAGS_NOT_EDITABLE_UNREGISTERED = "이 파일은 태그를 고칠 수 없습니다. 먼저 등록하세요.";
+    static final String TAGS_NOT_EDITABLE_META = "이 파일은 태그를 고칠 수 없습니다. 메타정보를 먼저 바로잡으세요.";
+    static final String BODY_STARTS_WITH_DELIMITER = "본문 맨 앞에 --- 줄을 쓸 수 없습니다.";
+    static final String UNSAFE_BODY = "본문을 안전하게 쓸 수 없어 저장하지 않았습니다.";
+    static final String BODY_CHAR_INVALID = "본문에 UTF-8로 저장할 수 없는 문자가 있습니다.";
     static final String TAG_INVALID = "태그에 빈 값이나 줄바꿈을 넣을 수 없습니다.";
     static final String TAG_CHAR_INVALID = "태그에 쓸 수 없는 문자가 있습니다.";
     static final String TAG_REQUIRED = "태그를 1개 이상 입력하세요.";
@@ -38,6 +44,10 @@ public class StudyFolderException extends RuntimeException {
 
     static StudyFolderException conflict(String message) {
         return new StudyFolderException(HttpStatus.CONFLICT, null, message);
+    }
+
+    static StudyFolderException badBody(String message) {
+        return new StudyFolderException(HttpStatus.BAD_REQUEST, "body", message);
     }
 
     static StudyFolderException badTags(String message) {

@@ -212,4 +212,46 @@ class FrontMatterWriterTest {
         // 중복(키가 같은 태그)을 그대로 넘기면 다시 읽은 값과 달라 막는다
         assertThatThrownBy(() -> write("본문", "Java", "java")).isInstanceOf(FrontMatterWriter.UnsafeWriteException.class);
     }
-}
+
+    // ---- tags만 고치기 (id 줄은 다시 쓰지 않는다) ----
+
+    static String writeTags(String original, String... tags) throws Exception {
+        return FrontMatterWriter.writeTags(original, List.of(tags));
+    }
+
+    @Test
+    void writeTags는_id_줄을_따옴표와_주석까지_그대로_둔다() throws Exception {
+        assertThat(writeTags("---\nid: \"" + ID + "\"  # 메모\ntags: [a]\nx: 1\n---\n본문", "b", "c"))
+                .isEqualTo("---\nid: \"" + ID + "\"  # 메모\ntags: [b, c]\nx: 1\n---\n본문");
+    }
+
+    @Test
+    void writeTags는_BOM과_CRLF를_지킨다() throws Exception {
+        assertThat(writeTags(BOM + "---\r\nid: " + ID + "\r\ntags:\r\n  - a\r\n---\r\n본문", "b"))
+                .isEqualTo(BOM + "---\r\nid: " + ID + "\r\ntags: [b]\r\n---\r\n본문");
+    }
+
+    @Test
+    void writeTags는_tags_줄이_없으면_맨_앞에_넣고_id는_건드리지_않는다() throws Exception {
+        assertThat(writeTags("---\nid: '" + ID + "'\n---\n", "a"))
+                .isEqualTo("---\ntags: [a]\nid: '" + ID + "'\n---\n");
+    }
+
+    @Test
+    void writeTags는_front_matter나_id가_없으면_막는다() {
+        assertThatThrownBy(() -> writeTags("본문", "a")).isInstanceOf(FrontMatterWriter.UnsafeWriteException.class);
+        assertThatThrownBy(() -> writeTags("---\ntitle: x\n---\n본문", "a"))
+                .isInstanceOf(FrontMatterWriter.UnsafeWriteException.class);
+    }
+
+    @Test
+    void writeTags도_목록_사이에_주석이_있으면_막는다() {
+        assertThatThrownBy(() -> writeTags("---\nid: " + ID + "\ntags:\n  - a\n  # c\n  - b\n---\n", "x"))
+                .isInstanceOf(FrontMatterWriter.UnsafeWriteException.class);
+    }
+
+    @Test
+    void writeTags도_정규화되지_않은_태그는_막는다() {
+        assertThatThrownBy(() -> writeTags("---\nid: " + ID + "\ntags: [a]\n---\n", "Java", "java"))
+                .isInstanceOf(FrontMatterWriter.UnsafeWriteException.class);
+    }}

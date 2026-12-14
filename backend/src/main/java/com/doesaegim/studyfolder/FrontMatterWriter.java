@@ -61,8 +61,56 @@ final class FrontMatterWriter {
         return bom ? BOM + result : result;
     }
 
+    /**
+     * 이미 id가 있는 front matter에서 tags 줄만 고친다. id 줄은 한 글자도 바꾸지 않는다(따옴표·주석 포함).
+     * 쓰기 전 확인(verify)과 같은 방식으로 다시 읽어 확인하고, 어긋나면 UnsafeWriteException이다.
+     *
+     * @param original BOM을 포함한 파일 전체 내용. front matter와 id 줄이 있어야 한다
+     * @param tags     이미 strip·NFC·중복 제거를 마친 태그
+     * @return BOM을 포함한 새 파일 내용
+     */
+    static String writeTags(String original, List<String> tags) throws UnsafeWriteException {
+        boolean bom = original.startsWith(BOM);
+        String text = bom ? original.substring(1) : original;
+        List<Line> lines = splitLines(text);
+        int end = closingIndex(lines);
+        if (end < 0 || findKey(lines, end, "id") < 0) {
+            throw new UnsafeWriteException("id가 있는 메타정보를 찾을 수 없습니다.");
+        }
+        String originalId = FrontMatterParser.parse(text).id();
+        String result = rewrite(lines, end, detectEol(text), null, formatTags(tags));
+        verifyTagsOnly(text, result, originalId, tags);
+        return bom ? BOM + result : result;
+    }
+
+    private static void verifyTagsOnly(String original, String result, String id, List<String> tags)
+            throws UnsafeWriteException {
+        FrontMatterParser.Result reread = FrontMatterParser.parse(result);
+        List<String> normalized = FrontMatterParser.normalizeTags(tags);
+        if (id == null || reread.metaError() || !reread.idLinePresent() || !id.equals(reread.id())
+                || !normalized.equals(reread.tags()) || !normalized.equals(tags)) {
+            throw new UnsafeWriteException("다시 읽은 id·tags가 의도한 값과 다릅니다.");
+        }
+        List<Line> originalLines = splitLines(original);
+        List<Line> resultLines = splitLines(result);
+        int originalEnd = closingIndex(originalLines);
+        int resultEnd = closingIndex(resultLines);
+        if (originalEnd < 0 || resultEnd < 0) {
+            throw new UnsafeWriteException("메타정보 경계가 달라졌습니다.");
+        }
+        Line originalId = originalLines.get(findKey(originalLines, originalEnd, "id"));
+        int resultIdIdx = findKey(resultLines, resultEnd, "id");
+        if (resultIdIdx < 0 || !originalId.equals(resultLines.get(resultIdIdx))) {
+            throw new UnsafeWriteException("id 줄이 달라졌습니다.");
+        }
+        if (!originalWithoutKeyLines(originalLines).equals(resultWithoutKeyLines(resultLines))) {
+            throw new UnsafeWriteException("id·tags 줄 밖의 내용이 달라졌습니다.");
+        }
+    }
+
     // ---- 새 내용 만들기 ----
 
+    /** idLine이 null이면 id 줄은 그대로 둔다(없던 id 줄을 새로 넣지도 않는다). */
     private static String rewrite(List<Line> lines, int end, String eol, String idLine, String tagsLine)
             throws UnsafeWriteException {
         int idIdx = findKey(lines, end, "id");
@@ -74,13 +122,13 @@ final class FrontMatterWriter {
             Line line = lines.get(i);
             if (i == 0) {
                 out.append(line.full());
-                if (idIdx < 0) {
+                if (idLine != null && idIdx < 0) {
                     out.append(idLine).append(eol);
                 }
                 if (tagsIdx < 0) {
                     out.append(tagsLine).append(eol);
                 }
-            } else if (i == idIdx) {
+            } else if (idLine != null && i == idIdx) {
                 out.append(idLine).append(line.eol());
             } else if (i == tagsIdx) {
                 out.append(tagsLine).append(lines.get(tagsEnd).eol());
@@ -247,7 +295,7 @@ final class FrontMatterWriter {
         return -1;
     }
 
-    private static String detectEol(String text) {
+    static String detectEol(String text) {
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
             if (c == '\r') {

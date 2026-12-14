@@ -57,4 +57,27 @@ class ConceptRegisterIntegrationTest {
         assertThat(refreshed.missingConcepts()).extracting(StudyFolderResponse.MissingConcept::id)
                 .doesNotContain(response.id());
     }
+
+    @Test
+    void 고쳐도_concept_행은_그대로이고_INCOMPLETE_파일은_이미_행이_있다() throws Exception {
+        String id = "3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0abc";
+        settings.saveAndFlush(new AppPathSetting(root.toString(), null));
+        Files.write(root.resolve("기록.md"), ("---\nid: " + id + "\n---\n옛\n").getBytes(StandardCharsets.UTF_8));
+
+        NoteFileResponse listed = service.getFile("기록.md");
+        assertThat(listed.state()).isEqualTo(NoteState.INCOMPLETE);
+        service.refresh(); // 폴더를 읽을 때 concept 행이 맞춰진다
+        Concept before = concepts.findById(id).orElseThrow();
+        String name = before.getConceptName();
+        long count = concepts.count();
+
+        NoteFileResponse edited = service.edit(new NoteEditRequest("기록.md", listed.hash(), "새\n", List.of("Java")));
+
+        assertThat(edited.state()).isEqualTo(NoteState.REGISTERED);
+        assertThat(concepts.count()).isEqualTo(count);
+        Concept after = concepts.findById(id).orElseThrow();
+        assertThat(after.getConceptName()).isEqualTo(name).isEqualTo("기록");
+        assertThat(after.getLastKnownPath()).isEqualTo("기록.md");
+        assertThat(after.getDeleteDt()).isNull();
+    }
 }

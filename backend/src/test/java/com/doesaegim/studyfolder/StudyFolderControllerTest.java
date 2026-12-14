@@ -3,6 +3,7 @@ package com.doesaegim.studyfolder;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -67,7 +68,7 @@ class StudyFolderControllerTest {
     @Test
     void GET_file은_파일_항목에_hash를_붙여_돌려준다() throws Exception {
         when(service.getFile("java/락.md")).thenReturn(new NoteFileResponse("java/락.md", NoteState.REGISTERED,
-                "3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0007", "락", List.of("Java"), null, List.of("x/락.md"), HASH));
+                "3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0007", "락", List.of("Java"), null, List.of("x/락.md"), HASH, "본문\n", true));
 
         mvc.perform(get("/api/study-folder/file").param("path", "java/락.md"))
                 .andExpect(status().isOk())
@@ -78,7 +79,75 @@ class StudyFolderControllerTest {
                 .andExpect(jsonPath("$.tags[0]").value("Java"))
                 .andExpect(jsonPath("$.errorMessage").isEmpty())
                 .andExpect(jsonPath("$.conflictPaths[0]").value("x/락.md"))
+                .andExpect(jsonPath("$.hash").value(HASH))
+                .andExpect(jsonPath("$.body").value("본문\n"))
+                .andExpect(jsonPath("$.bodyEditable").value(true));
+    }
+
+    @Test
+    void GET_file은_본문을_정할_수_없으면_body가_null이고_bodyEditable이_false다() throws Exception {
+        when(service.getFile("bin.md")).thenReturn(new NoteFileResponse("bin.md", NoteState.UNREADABLE, null, "bin",
+                List.of(), "UTF-8 문서가 아니어서 읽을 수 없습니다.", List.of(), HASH, null, false));
+
+        mvc.perform(get("/api/study-folder/file").param("path", "bin.md"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.body").isEmpty())
+                .andExpect(jsonPath("$.bodyEditable").value(false));
+    }
+
+    @Test
+    void GET_tags는_후보를_tags_배열로_돌려준다() throws Exception {
+        when(service.tags()).thenReturn(new TagsResponse(List.of("Java", "동시성")));
+
+        mvc.perform(get("/api/study-folder/tags"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tags[0]").value("Java"))
+                .andExpect(jsonPath("$.tags[1]").value("동시성"));
+    }
+
+    @Test
+    void PUT_file은_요청을_서비스에_넘기고_파일_항목을_돌려준다() throws Exception {
+        when(service.edit(new NoteEditRequest("a.md", HASH, "새 본문\n", List.of("Java")))).thenReturn(
+                new NoteFileResponse("a.md", NoteState.REGISTERED, "3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a5b34", "a",
+                        List.of("Java"), null, List.of(), HASH, "새 본문\n", true));
+
+        mvc.perform(put("/api/study-folder/file").contentType("application/json")
+                        .content("{\"path\":\"a.md\",\"hash\":\"" + HASH + "\",\"body\":\"새 본문\\n\",\"tags\":[\"Java\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("REGISTERED"))
+                .andExpect(jsonPath("$.body").value("새 본문\n"))
+                .andExpect(jsonPath("$.bodyEditable").value(true))
                 .andExpect(jsonPath("$.hash").value(HASH));
+    }
+
+    @Test
+    void PUT_file_생략한_body와_tags는_null로_넘긴다() throws Exception {
+        when(service.edit(new NoteEditRequest("a.md", HASH, null, null))).thenReturn(
+                new NoteFileResponse("a.md", NoteState.UNREGISTERED, null, "a", List.of(), null, List.of(), HASH, "", true));
+
+        mvc.perform(put("/api/study-folder/file").contentType("application/json")
+                        .content("{\"path\":\"a.md\",\"hash\":\"" + HASH + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("UNREGISTERED"));
+    }
+
+    @Test
+    void PUT_file_오류는_register와_같은_모양이다() throws Exception {
+        when(service.edit(org.mockito.ArgumentMatchers.any()))
+                .thenThrow(StudyFolderException.badTags("태그를 1개 이상 입력하세요."));
+        mvc.perform(put("/api/study-folder/file").contentType("application/json")
+                        .content("{\"path\":\"a.md\",\"hash\":\"00\",\"tags\":[]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.field").value("tags"))
+                .andExpect(jsonPath("$.message").value("태그를 1개 이상 입력하세요."));
+
+        org.mockito.Mockito.doThrow(StudyFolderException.conflict("다른 곳에서 파일이 바뀌었습니다. 다시 불러오세요"))
+                .when(service).edit(org.mockito.ArgumentMatchers.any());
+        mvc.perform(put("/api/study-folder/file").contentType("application/json")
+                        .content("{\"path\":\"a.md\",\"hash\":\"00\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("다른 곳에서 파일이 바뀌었습니다. 다시 불러오세요"))
+                .andExpect(jsonPath("$.field").doesNotExist());
     }
 
     @Test
@@ -120,7 +189,7 @@ class StudyFolderControllerTest {
     void POST_register는_요청_본문을_서비스에_넘기고_파일_항목을_돌려준다() throws Exception {
         when(service.register(new RegisterRequest("a.md", HASH, List.of("Java", "동시성")))).thenReturn(
                 new NoteFileResponse("a.md", NoteState.REGISTERED, "3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a5b34", "a",
-                        List.of("Java", "동시성"), null, List.of(), HASH));
+                        List.of("Java", "동시성"), null, List.of(), HASH, "", true));
 
         mvc.perform(post("/api/study-folder/register").contentType("application/json")
                         .content("{\"path\":\"a.md\",\"hash\":\"" + HASH + "\",\"tags\":[\"Java\",\"동시성\"]}"))

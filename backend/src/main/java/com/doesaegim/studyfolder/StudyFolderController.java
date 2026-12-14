@@ -2,6 +2,7 @@ package com.doesaegim.studyfolder;
 
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -31,6 +32,18 @@ public class StudyFolderController {
     @GetMapping("/file")
     public NoteFileResponse file(@RequestParam("path") String path) {
         return service.getFile(path);
+    }
+
+    /** 고치기 화면의 태그 자동완성 후보. 지금 색인에서 만든다. */
+    @GetMapping("/tags")
+    public TagsResponse tags() {
+        return service.tags();
+    }
+
+    /** 고치기 저장. body·tags 중 null인 것은 건드리지 않는다. */
+    @PutMapping("/file")
+    public NoteFileResponse edit(@RequestBody NoteEditRequest request) {
+        return service.edit(request);
     }
 
     /** 등록 버튼을 누를 때. 폴더 전체를 다시 읽고 미리 채운 값을 돌려준다. */

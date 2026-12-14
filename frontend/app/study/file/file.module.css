@@ -148,3 +148,54 @@
   display: flex;
   gap: 8px;
 }
+
+.note {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid #9ca3af;
+  overflow-wrap: anywhere;
+}
+
+.note table {
+  border-collapse: collapse;
+}
+
+.note th,
+.note td {
+  border: 1px solid #9ca3af;
+  padding: 4px 8px;
+}
+
+.codeBlock {
+  overflow-x: auto;
+  padding: 8px;
+  border: 1px solid #9ca3af;
+  border-radius: 4px;
+}
+
+.mermaid {
+  overflow-x: auto;
+  margin: 12px 0;
+}
+
+.editForm {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 900px;
+}
+
+.bodyInput {
+  width: 100%;
+  min-height: 24lh;
+  box-sizing: border-box;
+  padding: 8px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  resize: vertical;
+  border: 1px solid #9ca3af;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+}

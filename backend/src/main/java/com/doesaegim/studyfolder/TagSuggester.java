@@ -7,13 +7,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** 태그 자동완성 후보와 등록할 때 미리 채우는 태그 (데이터 설계 8절). */
 final class TagSuggester {
-
-    private static final Pattern LINE_BREAK = Pattern.compile("\r\n|\n|\r");
 
     private TagSuggester() {
     }
@@ -88,25 +85,6 @@ final class TagSuggester {
         if (text.startsWith("\uFEFF")) {
             text = text.substring(1);
         }
-        Matcher m = LINE_BREAK.matcher(text);
-        int pos = 0;
-        boolean first = true;
-        while (true) {
-            int lineEnd = m.find(pos) ? m.start() : text.length();
-            int next = lineEnd < text.length() ? m.end() : text.length();
-            String line = text.substring(pos, lineEnd);
-            if (first) {
-                if (!FrontMatterParser.isDelimiter(line)) {
-                    return text;
-                }
-                first = false;
-            } else if (FrontMatterParser.isDelimiter(line)) {
-                return text.substring(next);
-            }
-            if (lineEnd >= text.length()) {
-                return text; // 닫는 ---가 없으면 front matter가 없는 파일
-            }
-            pos = next;
-        }
+        return text.substring(FrontMatterParser.bodyStart(text));
     }
 }

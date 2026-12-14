@@ -79,10 +79,90 @@ public class StudyFolderService {
                 removeFromIndex(index, path); // 없어진 파일이 색인에 남아 있으면 뺀다
                 throw StudyFolderException.notFound(StudyFolderException.FILE_NOT_FOUND);
             }
-            NoteFile note = reader.readNote(root, file);
+            byte[] bytes = null;
+            try {
+                bytes = Files.readAllBytes(file);
+            } catch (IOException e) {
+                // 읽지 못하면 readNote가 UNREADABLE 항목을 만든다
+            }
+            NoteFile note = bytes == null ? reader.readNote(root, file)
+                    : reader.describe(StudyFolderReader.relativePath(root, file), file.getFileName().toString(), bytes);
             FolderIndex updated = replace(index, note);
             current.set(updated);
-            return NoteFileResponse.of(note, conflictPaths(updated, note));
+            return NoteFileResponse.of(note, conflictPaths(updated, note), bytes);
+        }
+    }
+
+    /** 태그 자동완성 후보. 지금 색인에서 만들고 폴더를 다시 읽지 않는다. */
+    public TagsResponse tags() {
+        synchronized (readLock) {
+            FolderIndex index = loadedIndex();
+            return new TagsResponse(List.copyOf(TagSuggester.displayForms(index.files()).values()));
+        }
+    }
+
+    /**
+     * 기록의 본문·태그를 고친다. 경로 확인 → 파일 읽기 → 해시 비교 → 상태별 허용 확인 → 태그 검사 → 새 내용 만들기 →
+     * 바뀐 게 없으면 쓰지 않음 → 파일 쓰기 → 방금 쓴 바이트로 색인 항목 교체. concept 행은 건드리지 않는다
+     * (이름과 경로가 안 바뀌고, INCOMPLETE 파일의 행은 폴더를 읽을 때 이미 맞춰져 있다).
+     */
+    public NoteFileResponse edit(NoteEditRequest request) {
+        synchronized (readLock) {
+            FolderIndex index = loadedIndex();
+            Path root = requireRoot(index);
+            Path file = requireNote(root, request.path());
+            String relativePath = StudyFolderReader.relativePath(root, file);
+
+            byte[] bytes = readBytes(file);
+            NoteFile before = reader.describe(relativePath, file.getFileName().toString(), bytes);
+            if (!sameHash(request.hash(), before.hash())) {
+                throw StudyFolderException.conflict(StudyFolderException.HASH_MISMATCH);
+            }
+
+            List<String> tags = null;
+            switch (before.state()) {
+                case UNREADABLE -> throw StudyFolderException.conflict(StudyFolderException.EDIT_UNREADABLE);
+                case REGISTERED, INCOMPLETE -> {
+                    if (request.tags() != null) {
+                        tags = validateTags(request.tags());
+                    }
+                }
+                case UNREGISTERED -> {
+                    if (request.tags() != null) {
+                        throw StudyFolderException.conflict(StudyFolderException.TAGS_NOT_EDITABLE_UNREGISTERED);
+                    }
+                }
+                case META_ERROR, FOREIGN_ID -> {
+                    if (request.tags() != null) {
+                        throw StudyFolderException.conflict(StudyFolderException.TAGS_NOT_EDITABLE_META);
+                    }
+                }
+            }
+            if (request.body() != null && NoteText.hasUnencodable(request.body())) {
+                throw StudyFolderException.badBody(StudyFolderException.BODY_CHAR_INVALID);
+            }
+
+            String original = NoteText.decode(bytes); // UNREADABLE이 아니므로 null이 아니다
+            String newText = NoteEditor.edit(original, before, tags, request.body());
+            byte[] writtenBytes = newText.equals(original) ? bytes : NoteEditor.bytes(newText);
+
+            byte[] finalBytes = bytes;
+            NoteFile after = before;
+            if (!java.util.Arrays.equals(writtenBytes, bytes)) {
+                after = reader.describe(relativePath, file.getFileName().toString(), writtenBytes);
+                NoteState expected = tags != null && !tags.equals(before.tags()) ? NoteState.REGISTERED : before.state();
+                if (after.state() != expected || !java.util.Objects.equals(after.id(), before.id())
+                        || (tags != null && !after.tags().equals(tags))) {
+                    log.warn("고친 결과를 다시 읽으니 상태나 id가 달라져 저장하지 않았습니다: {}", relativePath);
+                    throw StudyFolderException.conflict(StudyFolderException.UNSAFE_META);
+                }
+                replaceFile(file, writtenBytes);
+                finalBytes = writtenBytes;
+            }
+
+            FolderIndex updated = replace(index, after);
+            current.set(updated);
+            return NoteFileResponse.of(after, conflictPaths(updated, after), finalBytes);
         }
     }
 
@@ -149,7 +229,7 @@ public class StudyFolderService {
             NoteFile after = reader.describe(relativePath, file.getFileName().toString(), writtenBytes);
             FolderIndex updated = replace(index, after);
             current.set(updated);
-            return NoteFileResponse.of(after, conflictPaths(updated, after));
+            return NoteFileResponse.of(after, conflictPaths(updated, after), writtenBytes);
         }
     }
 
