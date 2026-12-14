@@ -62,6 +62,99 @@ class StudyFolderControllerTest {
                 .andExpect(jsonPath("$.files.length()").value(2));
     }
 
+    static final String HASH = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+
+    @Test
+    void GET_file은_파일_항목에_hash를_붙여_돌려준다() throws Exception {
+        when(service.getFile("java/락.md")).thenReturn(new NoteFileResponse("java/락.md", NoteState.REGISTERED,
+                "3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0007", "락", List.of("Java"), null, List.of("x/락.md"), HASH));
+
+        mvc.perform(get("/api/study-folder/file").param("path", "java/락.md"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.path").value("java/락.md"))
+                .andExpect(jsonPath("$.state").value("REGISTERED"))
+                .andExpect(jsonPath("$.id").value("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0007"))
+                .andExpect(jsonPath("$.conceptName").value("락"))
+                .andExpect(jsonPath("$.tags[0]").value("Java"))
+                .andExpect(jsonPath("$.errorMessage").isEmpty())
+                .andExpect(jsonPath("$.conflictPaths[0]").value("x/락.md"))
+                .andExpect(jsonPath("$.hash").value(HASH));
+    }
+
+    @Test
+    void GET_file_404는_message만_담는다() throws Exception {
+        when(service.getFile("nope.md")).thenThrow(StudyFolderException.notFound("파일을 찾을 수 없습니다."));
+
+        mvc.perform(get("/api/study-folder/file").param("path", "nope.md"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("파일을 찾을 수 없습니다."))
+                .andExpect(jsonPath("$.field").doesNotExist());
+    }
+
+    @Test
+    void GET_register_form은_미리_채운_값과_후보를_돌려준다() throws Exception {
+        when(service.registerForm("a.md")).thenReturn(
+                new RegisterFormResponse("a.md", "a", List.of("Java"), List.of("Java", "동시성"), HASH));
+
+        mvc.perform(get("/api/study-folder/register-form").param("path", "a.md"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.path").value("a.md"))
+                .andExpect(jsonPath("$.conceptName").value("a"))
+                .andExpect(jsonPath("$.tags[0]").value("Java"))
+                .andExpect(jsonPath("$.tagSuggestions[1]").value("동시성"))
+                .andExpect(jsonPath("$.hash").value(HASH));
+    }
+
+    @Test
+    void GET_register_form_409는_message만_담는다() throws Exception {
+        when(service.registerForm("a.md"))
+                .thenThrow(StudyFolderException.conflict("아직 등록되지 않은 기록만 등록할 수 있습니다."));
+
+        mvc.perform(get("/api/study-folder/register-form").param("path", "a.md"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("아직 등록되지 않은 기록만 등록할 수 있습니다."))
+                .andExpect(jsonPath("$.field").doesNotExist());
+    }
+
+    @Test
+    void POST_register는_요청_본문을_서비스에_넘기고_파일_항목을_돌려준다() throws Exception {
+        when(service.register(new RegisterRequest("a.md", HASH, List.of("Java", "동시성")))).thenReturn(
+                new NoteFileResponse("a.md", NoteState.REGISTERED, "3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a5b34", "a",
+                        List.of("Java", "동시성"), null, List.of(), HASH));
+
+        mvc.perform(post("/api/study-folder/register").contentType("application/json")
+                        .content("{\"path\":\"a.md\",\"hash\":\"" + HASH + "\",\"tags\":[\"Java\",\"동시성\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("REGISTERED"))
+                .andExpect(jsonPath("$.id").value("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a5b34"))
+                .andExpect(jsonPath("$.tags[1]").value("동시성"))
+                .andExpect(jsonPath("$.hash").value(HASH));
+    }
+
+    @Test
+    void POST_register_태그_오류는_field_tags와_message_400() throws Exception {
+        when(service.register(org.mockito.ArgumentMatchers.any()))
+                .thenThrow(StudyFolderException.badTags("태그를 1개 이상 입력하세요."));
+
+        mvc.perform(post("/api/study-folder/register").contentType("application/json")
+                        .content("{\"path\":\"a.md\",\"hash\":\"" + HASH + "\",\"tags\":[]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.field").value("tags"))
+                .andExpect(jsonPath("$.message").value("태그를 1개 이상 입력하세요."));
+    }
+
+    @Test
+    void POST_register_해시_충돌은_409_message() throws Exception {
+        when(service.register(org.mockito.ArgumentMatchers.any()))
+                .thenThrow(StudyFolderException.conflict("다른 곳에서 파일이 바뀌었습니다. 다시 불러오세요"));
+
+        mvc.perform(post("/api/study-folder/register").contentType("application/json")
+                        .content("{\"path\":\"a.md\",\"hash\":\"00\",\"tags\":[\"a\"]}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("다른 곳에서 파일이 바뀌었습니다. 다시 불러오세요"))
+                .andExpect(jsonPath("$.field").doesNotExist());
+    }
+
     @Test
     void 폴더가_없으면_NOT_FOUND와_빈_배열() throws Exception {
         when(service.get()).thenReturn(StudyFolderResponse.notFound());

@@ -135,6 +135,17 @@ class StudyFolderReaderTest {
     }
 
     @Test
+    void assets_제외는_대소문자를_가리지_않는다() throws Exception {
+        write("keep.md", "본문");
+        write("ASSETS/a.md", "본문");
+        write("Assets/b.md", "본문");
+        write("sub/Assets/inner.md", "본문"); // 바로 아래가 아닌 assets는 읽는다
+
+        assertThat(reader.read(root).files()).extracting(NoteFile::relativePath)
+                .containsExactly("keep.md", "sub/Assets/inner.md");
+    }
+
+    @Test
     void 경로는_상대_경로이고_슬래시로_구분하며_경로_순으로_정렬한다() throws Exception {
         write("spring/트랜잭션 메모.md", "본문");
         write("java/concurrency/락.md", "본문");

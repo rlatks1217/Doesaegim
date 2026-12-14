@@ -62,6 +62,53 @@ function isStudyFile(value: unknown): value is StudyFile {
   );
 }
 
+/** 파일 한 개 조회·등록 응답. 목록의 파일 항목에 hash가 더해진 모양. */
+export type StudyFileDetail = StudyFile & { hash: string };
+
+export type RegisterForm = {
+  path: string;
+  conceptName: string;
+  tags: string[];
+  tagSuggestions: string[];
+  hash: string;
+};
+
+export type RegisterRequest = {
+  path: string;
+  hash: string;
+  tags: string[];
+};
+
+export type MessageResponse = { message: string };
+export type TagsErrorResponse = { field: "tags"; message: string };
+
+export function isStudyFileDetail(value: unknown): value is StudyFileDetail {
+  if (!isStudyFile(value)) return false;
+  return typeof (value as Record<string, unknown>).hash === "string";
+}
+
+export function isRegisterForm(value: unknown): value is RegisterForm {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.path === "string" &&
+    typeof v.conceptName === "string" &&
+    isStringArray(v.tags) &&
+    isStringArray(v.tagSuggestions) &&
+    typeof v.hash === "string"
+  );
+}
+
+export function isMessageResponse(value: unknown): value is MessageResponse {
+  if (typeof value !== "object" || value === null) return false;
+  return typeof (value as Record<string, unknown>).message === "string";
+}
+
+export function isTagsErrorResponse(value: unknown): value is TagsErrorResponse {
+  if (!isMessageResponse(value)) return false;
+  return (value as Record<string, unknown>).field === "tags";
+}
+
 function isMissingConcept(value: unknown): value is MissingConcept {
   if (typeof value !== "object" || value === null) return false;
   const v = value as Record<string, unknown>;

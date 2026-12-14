@@ -34,8 +34,8 @@ final class FrontMatterParser {
     static final Pattern ID_FORMAT =
             Pattern.compile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");
 
-    private static final Pattern KEY_LINE = Pattern.compile("^(id|tags)[ \\t]*:(?:[ \\t](.*))?$");
-    private static final Pattern LIST_ITEM = Pattern.compile("^[ \\t]*-(?:[ \\t]+(.*))?$");
+    static final Pattern KEY_LINE = Pattern.compile("^(id|tags)[ \\t]*:(?:[ \\t](.*))?$");
+    static final Pattern LIST_ITEM = Pattern.compile("^[ \\t]*-(?:[ \\t]+(.*))?$");
 
     private FrontMatterParser() {
     }
@@ -96,7 +96,8 @@ final class FrontMatterParser {
                     continue;
                 }
                 String value = parseLineScalar(rest);
-                if (value == null || nextLineIsIndented(body, i + 1)) {
+                // 다음 줄이 '- ' 항목이면(들여쓰기 0 포함) YAML로는 id 값이 목록이다
+                if (value == null || nextLineIsIndented(body, i + 1) || nextLineIsListItem(body, i + 1)) {
                     idBad = true;
                 } else if (isEmptyValue(rest)) {
                     idEmpty = true;
@@ -175,7 +176,7 @@ final class FrontMatterParser {
         return List.copyOf(byKey.values());
     }
 
-    private static boolean isDelimiter(String line) {
+    static boolean isDelimiter(String line) {
         return line.stripTrailing().equals("---");
     }
 
@@ -350,6 +351,18 @@ final class FrontMatterParser {
     }
 
     // ---- 값 ----
+
+    /** 값 줄 아래 첫 내용 줄(빈 줄·주석 제외)이 '- ' 항목이면 true. */
+    private static boolean nextLineIsListItem(List<String> body, int from) {
+        for (int j = from; j < body.size(); j++) {
+            String line = body.get(j);
+            if (line.isBlank() || line.strip().startsWith("#")) {
+                continue;
+            }
+            return LIST_ITEM.matcher(line).matches();
+        }
+        return false;
+    }
 
     /** 값 줄 바로 아래가 들여쓴 내용이면(값이 여러 줄로 이어짐) 허용 모양 밖이다. */
     private static boolean nextLineIsIndented(List<String> body, int from) {

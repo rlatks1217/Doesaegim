@@ -2,7 +2,9 @@ package com.doesaegim.studyfolder;
 
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -23,5 +25,22 @@ public class StudyFolderController {
     @PostMapping("/refresh")
     public StudyFolderResponse refresh() {
         return service.refresh();
+    }
+
+    /** 파일 화면을 열 때. 그 파일 하나만 다시 읽는다. */
+    @GetMapping("/file")
+    public NoteFileResponse file(@RequestParam("path") String path) {
+        return service.getFile(path);
+    }
+
+    /** 등록 버튼을 누를 때. 폴더 전체를 다시 읽고 미리 채운 값을 돌려준다. */
+    @GetMapping("/register-form")
+    public RegisterFormResponse registerForm(@RequestParam("path") String path) {
+        return service.registerForm(path);
+    }
+
+    @PostMapping("/register")
+    public NoteFileResponse register(@RequestBody RegisterRequest request) {
+        return service.register(request);
     }
 }

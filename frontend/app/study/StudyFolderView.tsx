@@ -44,7 +44,9 @@ function FileRow({ file }: { file: StudyFile }) {
   return (
     <li className={styles.item}>
       <div className={styles.row}>
-        <span>{fileNameOf(file.path)}</span>
+        <Link href={`/study/file?path=${encodeURIComponent(file.path)}`}>
+          {fileNameOf(file.path)}
+        </Link>
         <span className={styles.state}>
           {STATE_LABELS[file.state]}
           {conflict && <span className={styles.conflictTag}> · id 충돌</span>}

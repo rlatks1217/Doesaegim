@@ -54,7 +54,7 @@ public class StudyFolderReader {
                     if (name.startsWith(".")) {
                         return FileVisitResult.SKIP_SUBTREE;
                     }
-                    if (root.equals(dir.getParent()) && name.equals(ASSETS_DIR)) {
+                    if (root.equals(dir.getParent()) && name.equalsIgnoreCase(ASSETS_DIR)) {
                         return FileVisitResult.SKIP_SUBTREE;
                     }
                     return FileVisitResult.CONTINUE;
@@ -93,18 +93,26 @@ public class StudyFolderReader {
                 && fileName.regionMatches(true, fileName.length() - 3, ".md", 0, 3);
     }
 
-    private NoteFile readNote(Path root, Path file) {
-        String fileName = file.getFileName().toString();
+    /** 파일 하나를 읽어 색인 항목을 만든다. root는 실제 학습 폴더 경로다. */
+    NoteFile readNote(Path root, Path file) {
         String relativePath = relativePath(root, file);
-        String conceptName = Normalizer.normalize(fileName.substring(0, fileName.length() - 3), Normalizer.Form.NFC);
-
         byte[] bytes;
         try {
             bytes = Files.readAllBytes(file);
         } catch (IOException e) {
-            return new NoteFile(relativePath, NoteState.UNREADABLE, null, conceptName, List.of(), null,
-                    IO_ERROR_MESSAGE);
+            return new NoteFile(relativePath, NoteState.UNREADABLE, null, conceptNameOf(file.getFileName().toString()),
+                    List.of(), null, IO_ERROR_MESSAGE);
         }
+        return describe(relativePath, file.getFileName().toString(), bytes);
+    }
+
+    static String conceptNameOf(String fileName) {
+        return Normalizer.normalize(fileName.substring(0, fileName.length() - 3), Normalizer.Form.NFC);
+    }
+
+    /** 이미 읽은 파일 바이트로 색인 항목을 만든다. */
+    NoteFile describe(String relativePath, String fileName, byte[] bytes) {
+        String conceptName = conceptNameOf(fileName);
         byte[] hash = sha256(bytes);
 
         String text;
@@ -138,7 +146,7 @@ public class StudyFolderReader {
         return new NoteFile(relativePath, state, meta.id(), conceptName, meta.tags(), hash, null);
     }
 
-    private static String relativePath(Path root, Path file) {
+    static String relativePath(Path root, Path file) {
         Path relative = root.relativize(file);
         List<String> parts = new ArrayList<>();
         for (Path part : relative) {
@@ -147,7 +155,7 @@ public class StudyFolderReader {
         return String.join("/", parts);
     }
 
-    private static byte[] sha256(byte[] bytes) {
+    static byte[] sha256(byte[] bytes) {
         try {
             return MessageDigest.getInstance("SHA-256").digest(bytes);
         } catch (NoSuchAlgorithmException e) {

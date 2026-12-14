@@ -284,6 +284,27 @@ class FrontMatterParserTest {
     }
 
     @Test
+    void id_다음_줄이_들여쓰지_않은_항목이면_YAML로는_id가_목록이라_META_ERROR() {
+        for (String[] lines : new String[][] {
+                {"id:", "- a"},
+                {"id:", "# 주석", "", "- a"},
+                {"id:", "  - a"},
+                {"id: \"\"", "- a"}}) {
+            FrontMatterParser.Result r = parse(lines);
+            assertThat(r.metaError()).as(String.join("|", lines)).isTrue();
+            assertThat(r.id()).isNull();
+        }
+    }
+
+    @Test
+    void id_다음_줄이_다른_키면_빈_id_줄로_본다() {
+        FrontMatterParser.Result r = parse("id:", "tags:", "- a");
+        assertThat(r.metaError()).isFalse();
+        assertThat(r.idLinePresent()).isFalse();
+        assertThat(r.tags()).containsExactly("a");
+    }
+
+    @Test
     void YAML_문법이_틀리면_줄_해석기가_찾은_키가_있어도_SYNTAX_ERROR() {
         FrontMatterParser.Result r = parse("title: \"abc", "id: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a5b34", "tags: [Java]");
         assertThat(r.metaError()).isTrue();
