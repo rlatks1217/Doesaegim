@@ -64,7 +64,7 @@ class StudyFolderServiceTest {
     void 폴더에_접근할_수_없으면_NOT_FOUND이고_missing도_비운다() {
         when(settings.findById(AppPathSetting.SINGLE_ID))
                 .thenReturn(Optional.of(new AppPathSetting(root.resolve("gone").toString(), null)));
-        when(concepts.findByDeleteDtIsNullOrderByIdAsc()).thenReturn(List.of(new Concept("c-0001", "a", "a.md")));
+        when(concepts.findByDeleteDtIsNullOrderByIdAsc()).thenReturn(List.of(new Concept("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0001", "a", "a.md")));
 
         StudyFolderResponse response = service.get();
 
@@ -75,7 +75,7 @@ class StudyFolderServiceTest {
     @Test
     void GET은_색인이_있으면_다시_읽지_않고_없으면_한_번_만든다() throws Exception {
         configure();
-        write("a.md", "---\nid: c-0001\ntags: [x]\n---\n");
+        write("a.md", "---\nid: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0001\ntags: [x]\n---\n");
 
         service.get();
         write("b.md", "새 파일");
@@ -99,15 +99,31 @@ class StudyFolderServiceTest {
     }
 
     @Test
+    void DB_반영이_실패하면_예전_목록을_버리고_다음_GET이_다시_읽는다() throws Exception {
+        configure();
+        write("old.md", "본문");
+        assertThat(service.get().files()).hasSize(1);
+
+        write("new.md", "본문");
+        org.mockito.Mockito.doThrow(new IllegalStateException("db down")).when(sync).sync(any());
+        org.assertj.core.api.Assertions.assertThatThrownBy(service::refresh).isInstanceOf(IllegalStateException.class);
+        // 예전 목록(old.md 하나)을 돌려주지 않는다. 다시 읽기를 시도하고, 여전히 실패하면 오류다.
+        org.assertj.core.api.Assertions.assertThatThrownBy(service::get).isInstanceOf(IllegalStateException.class);
+
+        org.mockito.Mockito.doNothing().when(sync).sync(any());
+        assertThat(service.get().files()).hasSize(2);
+    }
+
+    @Test
     void 응답_항목과_conflictPaths와_missingConcepts() throws Exception {
         configure();
-        write("a/하나.md", "---\nid: c-0007\ntags: [Java, 동시성]\n---\n");
-        write("b/둘.md", "---\nid: c-0007\ntags: [Java]\n---\n");
+        write("a/하나.md", "---\nid: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0007\ntags: [Java, 동시성]\n---\n");
+        write("b/둘.md", "---\nid: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0007\ntags: [Java]\n---\n");
         write("c/외부.md", "---\nid: abc\n---\n");
         write("d/없음.md", "본문");
         when(concepts.findByDeleteDtIsNullOrderByIdAsc()).thenReturn(List.of(
-                new Concept("c-0003", "JPA N+1 문제", "jpa/JPA N+1 문제.md"),
-                new Concept("c-0007", "하나", "a/하나.md")));
+                new Concept("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0003", "JPA N+1 문제", "jpa/JPA N+1 문제.md"),
+                new Concept("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0007", "하나", "a/하나.md")));
 
         StudyFolderResponse response = service.refresh();
 
@@ -122,7 +138,7 @@ class StudyFolderServiceTest {
         assertThat(files.get(2).conflictPaths()).isEmpty();
         assertThat(files.get(3).state()).isEqualTo(NoteState.UNREGISTERED);
         assertThat(response.missingConcepts()).hasSize(1);
-        assertThat(response.missingConcepts().get(0).id()).isEqualTo("c-0003");
+        assertThat(response.missingConcepts().get(0).id()).isEqualTo("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0003");
         assertThat(response.missingConcepts().get(0).lastKnownPath()).isEqualTo("jpa/JPA N+1 문제.md");
     }
 

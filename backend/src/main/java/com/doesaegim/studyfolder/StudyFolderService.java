@@ -60,7 +60,13 @@ public class StudyFolderService {
         FolderIndex index = settings.findById(AppPathSetting.SINGLE_ID)
                 .map(s -> reader.read(toPath(s.getStudyFolderPath())))
                 .orElseGet(FolderIndex::notFound);
-        conceptSync.sync(index);
+        try {
+            conceptSync.sync(index);
+        } catch (RuntimeException e) {
+            // DB에 반영하지 못하면 예전 목록도 버린다. 다음 GET이 다시 읽고 다시 반영을 시도한다.
+            current.set(null);
+            throw e;
+        }
         current.set(index); // 통째로 바꿔 끼운다
         return index;
     }

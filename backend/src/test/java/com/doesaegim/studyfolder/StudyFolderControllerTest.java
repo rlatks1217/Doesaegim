@@ -25,10 +25,10 @@ class StudyFolderControllerTest {
     StudyFolderResponse sample() {
         return new StudyFolderResponse(StudyFolderResponse.FolderStatus.OK,
                 List.of(new StudyFolderResponse.FileItem("java/가상 스레드와 플랫폼 스레드의 차이.md", NoteState.REGISTERED,
-                                "c-0007", "가상 스레드와 플랫폼 스레드의 차이", List.of("Java", "동시성"), null, List.of()),
+                                "3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0007", "가상 스레드와 플랫폼 스레드의 차이", List.of("Java", "동시성"), null, List.of()),
                         new StudyFolderResponse.FileItem("x/깨짐.md", NoteState.META_ERROR, null, "깨짐", List.of(),
                                 "메시지", List.of("y/깨짐.md"))),
-                List.of(new StudyFolderResponse.MissingConcept("c-0003", "JPA N+1 문제", "jpa/JPA N+1 문제.md")));
+                List.of(new StudyFolderResponse.MissingConcept("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0003", "JPA N+1 문제", "jpa/JPA N+1 문제.md")));
     }
 
     @Test
@@ -39,7 +39,7 @@ class StudyFolderControllerTest {
                 .andExpect(jsonPath("$.folderStatus").value("OK"))
                 .andExpect(jsonPath("$.files[0].path").value("java/가상 스레드와 플랫폼 스레드의 차이.md"))
                 .andExpect(jsonPath("$.files[0].state").value("REGISTERED"))
-                .andExpect(jsonPath("$.files[0].id").value("c-0007"))
+                .andExpect(jsonPath("$.files[0].id").value("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0007"))
                 .andExpect(jsonPath("$.files[0].conceptName").value("가상 스레드와 플랫폼 스레드의 차이"))
                 .andExpect(jsonPath("$.files[0].tags[1]").value("동시성"))
                 .andExpect(jsonPath("$.files[0].errorMessage").isEmpty())
@@ -48,7 +48,7 @@ class StudyFolderControllerTest {
                 .andExpect(jsonPath("$.files[1].id").isEmpty())
                 .andExpect(jsonPath("$.files[1].errorMessage").value("메시지"))
                 .andExpect(jsonPath("$.files[1].conflictPaths[0]").value("y/깨짐.md"))
-                .andExpect(jsonPath("$.missingConcepts[0].id").value("c-0003"))
+                .andExpect(jsonPath("$.missingConcepts[0].id").value("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0003"))
                 .andExpect(jsonPath("$.missingConcepts[0].conceptName").value("JPA N+1 문제"))
                 .andExpect(jsonPath("$.missingConcepts[0].lastKnownPath").value("jpa/JPA N+1 문제.md"));
     }

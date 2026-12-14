@@ -24,11 +24,18 @@ public class StudyFolderReader {
     static final String ASSETS_DIR = "assets";
     static final String UNREADABLE_MESSAGE = "UTF-8 문서가 아니어서 읽을 수 없습니다.";
     static final String IO_ERROR_MESSAGE = "파일을 읽을 수 없습니다.";
-    static final String FOREIGN_ID_MESSAGE = "id 형식이 맞지 않습니다. c- 뒤에 숫자 4자리 이상이어야 합니다. 예: c-0007";
+    static final String FOREIGN_ID_MESSAGE = "id 형식이 맞지 않습니다. 소문자 UUID여야 합니다. 예: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a5b34";
 
     /** 폴더에 접근할 수 없으면 FolderIndex.notFound()를 돌려준다. */
-    public FolderIndex read(Path root) {
-        if (root == null || !Files.isDirectory(root)) {
+    public FolderIndex read(Path configuredRoot) {
+        if (configuredRoot == null || !Files.isDirectory(configuredRoot)) {
+            return FolderIndex.notFound();
+        }
+        // root가 심볼릭 링크·정션이면 walkFileTree가 따라가지 않으므로 실제 경로에서 걷는다.
+        final Path root;
+        try {
+            root = configuredRoot.toRealPath();
+        } catch (IOException e) {
             return FolderIndex.notFound();
         }
         List<Path> notes = new ArrayList<>();
@@ -38,6 +45,10 @@ public class StudyFolderReader {
                 public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
                     if (dir.equals(root)) {
                         return FileVisitResult.CONTINUE;
+                    }
+                    // 하위 폴더 링크는 따라가지 않는다. Windows 정션은 isSymbolicLink()가 false이고 isOther()가 true다.
+                    if (attrs.isOther() || attrs.isSymbolicLink() || Files.isSymbolicLink(dir)) {
+                        return FileVisitResult.SKIP_SUBTREE;
                     }
                     String name = dir.getFileName().toString();
                     if (name.startsWith(".")) {

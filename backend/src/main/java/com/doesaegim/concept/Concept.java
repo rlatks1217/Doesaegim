@@ -7,13 +7,13 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.LocalDateTime;
 
-/** 등록된 개념. id는 파일 front matter의 id 값이다(예: c-0007). */
+/** 등록된 개념. id는 파일 front matter의 id 값이다(예: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a5b34). */
 @Entity
 @Table(name = "concept")
 public class Concept extends BaseTimeEntity {
 
     @Id
-    @Column(length = 20)
+    @Column(length = 36)
     private String id;
 
     @Column(name = "concept_name", nullable = false, length = 200)

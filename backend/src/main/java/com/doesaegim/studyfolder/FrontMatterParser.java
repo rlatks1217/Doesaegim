@@ -13,6 +13,11 @@ import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
+import org.yaml.snakeyaml.nodes.MappingNode;
+import org.yaml.snakeyaml.nodes.Node;
+import org.yaml.snakeyaml.nodes.NodeTuple;
+import org.yaml.snakeyaml.nodes.ScalarNode;
+import org.yaml.snakeyaml.nodes.Tag;
 import org.yaml.snakeyaml.representer.Representer;
 
 /**
@@ -25,9 +30,9 @@ final class FrontMatterParser {
     static final String SYNTAX_ERROR = "메타정보(맨 위 --- 사이)의 문법이 올바르지 않습니다.";
     static final String SHAPE_ERROR = "id 또는 tags의 모양이 올바르지 않습니다.";
 
-    static final Pattern ID_FORMAT = Pattern.compile("^c-\\d{4,}$");
-    /** concept.id 컬럼 길이. 더 긴 id는 DB에 넣을 수 없어 형식 밖으로 본다. */
-    static final int ID_MAX_LENGTH = 20;
+    /** 소문자 UUID만. 길이는 정규식이 정한다(36자). 버전 숫자는 검사하지 않는다. */
+    static final Pattern ID_FORMAT =
+            Pattern.compile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");
 
     private static final Pattern KEY_LINE = Pattern.compile("^(id|tags)[ \\t]*:(?:[ \\t](.*))?$");
     private static final Pattern LIST_ITEM = Pattern.compile("^[ \\t]*-(?:[ \\t]+(.*))?$");
@@ -68,6 +73,8 @@ final class FrontMatterParser {
         boolean shapeError = false;
         int idLines = 0;
         int tagsLines = 0;
+        Set<Integer> lineIdLines = new java.util.TreeSet<>();
+        Set<Integer> lineTagsLines = new java.util.TreeSet<>();
         boolean idLinePresent = false;
         boolean idBad = false;
         String idValue = null;
@@ -80,6 +87,7 @@ final class FrontMatterParser {
             }
             String rest = m.group(2) == null ? "" : m.group(2);
             if (m.group(1).equals("id")) {
+                lineIdLines.add(i);
                 idLines++;
                 idLinePresent = true;
                 if (idLines > 1) {
@@ -93,6 +101,7 @@ final class FrontMatterParser {
                     idValue = value;
                 }
             } else {
+                lineTagsLines.add(i);
                 tagsLines++;
                 if (tagsLines > 1) {
                     shapeError = true;
@@ -107,17 +116,29 @@ final class FrontMatterParser {
             }
         }
 
-        // YAML은 id·tags 키로 보는데 줄 해석기가 못 찾은 경우(예: "id": x)는 허용 모양 밖이다.
-        if (yaml.valid() && yaml.keys().contains("id") && idLines == 0) {
-            idLinePresent = true;
-            idBad = true;
-        }
-        if (yaml.valid() && yaml.keys().contains("tags") && tagsLines == 0) {
-            shapeError = true;
+        // 줄 해석기가 읽은 id·tags 줄 번호와 YAML이 키로 보는 줄 번호가 같아야 한다(어느 방향이든).
+        // 다르면: YAML 키인데 줄 해석기가 못 읽음("id": x, ? id), 또는 다른 항목의 여러 줄 값 안의 가짜 줄.
+        // merge key(<<)는 id·tags가 몰래 들어올 수 있어 그 자체로 모양 오류다. 이 경우 id는 쓰지 않는다.
+        boolean phantomKey = false;
+        if (yaml.valid()) {
+            if (!yaml.idLines().equals(lineIdLines)) {
+                if (yaml.idLines().size() > 0 && lineIdLines.isEmpty()) {
+                    idLinePresent = true;
+                }
+                phantomKey = true;
+                idBad = true;
+            }
+            if (!yaml.tagsLines().equals(lineTagsLines) || yaml.hasMergeKey()) {
+                phantomKey = true;
+                shapeError = true;
+            }
+            if (yaml.hasMergeKey()) {
+                idBad = true;
+            }
         }
 
         String id = null;
-        if (!idBad && idValue != null && idValue.length() <= ID_MAX_LENGTH && ID_FORMAT.matcher(idValue).matches()) {
+        if (!phantomKey && !idBad && idValue != null && ID_FORMAT.matcher(idValue).matches()) {
             id = idValue;
         }
         boolean metaError = !yaml.valid() || idBad || shapeError;
@@ -152,7 +173,9 @@ final class FrontMatterParser {
 
     // ---- YAML 문법 검사 ----
 
-    private record YamlCheck(boolean valid, Set<String> keys) {
+    /** idLines·tagsLines: 맨 위 매핑에서 키가 id·tags인 노드의 시작 줄(0부터, front matter 본문 기준). */
+    private record YamlCheck(boolean valid, Set<Integer> idLines, Set<Integer> tagsLines, boolean hasMergeKey) {
+        static final YamlCheck INVALID = new YamlCheck(false, Set.of(), Set.of(), false);
     }
 
     private static YamlCheck checkYaml(String content) {
@@ -164,16 +187,33 @@ final class FrontMatterParser {
                     new DumperOptions(), options);
             Object loaded = yaml.load(content);
             if (loaded == null) {
-                return new YamlCheck(true, Set.of());
+                return new YamlCheck(true, Set.of(), Set.of(), false);
             }
-            if (loaded instanceof Map<?, ?> map) {
-                Set<String> keys = new java.util.HashSet<>();
-                map.keySet().forEach(k -> keys.add(String.valueOf(k)));
-                return new YamlCheck(true, keys);
+            if (!(loaded instanceof Map<?, ?>)) {
+                return YamlCheck.INVALID;
             }
-            return new YamlCheck(false, Set.of());
+            // 위치(줄 번호)는 노드 트리에서 읽는다.
+            Node root = yaml.compose(new java.io.StringReader(content));
+            Set<Integer> idLines = new java.util.TreeSet<>();
+            Set<Integer> tagsLines = new java.util.TreeSet<>();
+            boolean merge = false;
+            if (root instanceof MappingNode mapping) {
+                for (NodeTuple tuple : mapping.getValue()) {
+                    if (!(tuple.getKeyNode() instanceof ScalarNode key)) {
+                        continue;
+                    }
+                    if (Tag.MERGE.equals(key.getTag())) {
+                        merge = true;
+                    } else if (key.getValue().equals("id")) {
+                        idLines.add(key.getStartMark().getLine());
+                    } else if (key.getValue().equals("tags")) {
+                        tagsLines.add(key.getStartMark().getLine());
+                    }
+                }
+            }
+            return new YamlCheck(true, idLines, tagsLines, merge);
         } catch (RuntimeException e) {
-            return new YamlCheck(false, Set.of());
+            return YamlCheck.INVALID;
         }
     }
 

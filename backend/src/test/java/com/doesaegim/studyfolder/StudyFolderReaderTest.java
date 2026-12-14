@@ -10,6 +10,7 @@ import java.security.MessageDigest;
 import java.text.Normalizer;
 import java.util.List;
 import java.util.Optional;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -38,23 +39,23 @@ class StudyFolderReaderTest {
 
     @Test
     void 각_파일_상태() throws Exception {
-        write("registered.md", "---\nid: c-0001\ntags: [Java]\n---\n본문");
-        write("incomplete.md", "---\nid: c-0002\ntags: []\n---\n본문");
+        write("registered.md", "---\nid: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0001\ntags: [Java]\n---\n본문");
+        write("incomplete.md", "---\nid: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0002\ntags: []\n---\n본문");
         write("unregistered.md", "# 제목\n본문");
         write("foreign.md", "---\nid: 20240311-note\ntags: [a]\n---\n본문");
-        write("meta-error.md", "---\nid: c-0005\ntags: [Java, 동시성\n---\n본문");
+        write("meta-error.md", "---\nid: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0005\ntags: [Java, 동시성\n---\n본문");
         write("broken.md", new byte[] {(byte) 0xC3, (byte) 0x28, 'a'});
 
         FolderIndex index = reader.read(root);
 
         assertThat(index.isFound()).isTrue();
         assertThat(file(index, "registered.md").state()).isEqualTo(NoteState.REGISTERED);
-        assertThat(file(index, "registered.md").id()).isEqualTo("c-0001");
+        assertThat(file(index, "registered.md").id()).isEqualTo("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0001");
         assertThat(file(index, "registered.md").tags()).containsExactly("Java");
         assertThat(file(index, "registered.md").errorMessage()).isNull();
 
         assertThat(file(index, "incomplete.md").state()).isEqualTo(NoteState.INCOMPLETE);
-        assertThat(file(index, "incomplete.md").id()).isEqualTo("c-0002");
+        assertThat(file(index, "incomplete.md").id()).isEqualTo("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0002");
 
         assertThat(file(index, "unregistered.md").state()).isEqualTo(NoteState.UNREGISTERED);
         assertThat(file(index, "unregistered.md").id()).isNull();
@@ -67,7 +68,7 @@ class StudyFolderReaderTest {
 
         NoteFile metaError = file(index, "meta-error.md");
         assertThat(metaError.state()).isEqualTo(NoteState.META_ERROR);
-        assertThat(metaError.id()).isEqualTo("c-0005");
+        assertThat(metaError.id()).isEqualTo("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0005");
         assertThat(metaError.errorMessage()).isEqualTo(FrontMatterParser.SYNTAX_ERROR);
 
         NoteFile broken = file(index, "broken.md");
@@ -79,7 +80,7 @@ class StudyFolderReaderTest {
 
     @Test
     void 개념_이름은_파일_이름에서_md를_뺀_값이고_concept_줄은_무시한다() throws Exception {
-        write("jpa/JPA N+1 문제.md", "---\nconcept: 옛 이름\nid: c-0003\ntags: [JPA]\n---\n본문");
+        write("jpa/JPA N+1 문제.md", "---\nconcept: 옛 이름\nid: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0003\ntags: [JPA]\n---\n본문");
 
         FolderIndex index = reader.read(root);
 
@@ -116,7 +117,7 @@ class StudyFolderReaderTest {
     @Test
     void assets와_점으로_시작하는_폴더_파일은_뺀다() throws Exception {
         write("keep.md", "본문");
-        write("assets/c-0007/note.md", "본문");
+        write("assets/3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0007/note.md", "본문");
         write(".obsidian/x.md", "본문");
         write(".git/y.md", "본문");
         write("sub/.hidden.md", "본문");
@@ -147,14 +148,14 @@ class StudyFolderReaderTest {
     void BOM이_있어도_front_matter를_읽고_해시는_BOM_포함_원본_바이트() throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         out.write(new byte[] {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF});
-        out.write("---\r\nid: c-0007\r\ntags: [Java]\r\n---\r\n본문".getBytes(StandardCharsets.UTF_8));
+        out.write("---\r\nid: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0007\r\ntags: [Java]\r\n---\r\n본문".getBytes(StandardCharsets.UTF_8));
         byte[] bytes = out.toByteArray();
         write("bom.md", bytes);
 
         NoteFile f = file(reader.read(root), "bom.md");
 
         assertThat(f.state()).isEqualTo(NoteState.REGISTERED);
-        assertThat(f.id()).isEqualTo("c-0007");
+        assertThat(f.id()).isEqualTo("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0007");
         assertThat(MessageDigest.isEqual(f.hash(), MessageDigest.getInstance("SHA-256").digest(bytes))).isTrue();
         assertThat(f.hash()).hasSize(32);
     }
@@ -172,16 +173,16 @@ class StudyFolderReaderTest {
 
     @Test
     void 같은_id를_가진_파일은_filesById에_함께_묶인다_상태와_별개() throws Exception {
-        write("a/one.md", "---\nid: c-0007\ntags: [a]\n---\n");
-        write("b/two.md", "---\nid: c-0007\ntags: [a]\n---\n");
-        write("c/three.md", "---\nid: c-0007\ntags: [broken\n---\n"); // META_ERROR여도 id를 읽는다
-        write("d/other.md", "---\nid: c-0008\ntags: [a]\n---\n");
+        write("a/one.md", "---\nid: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0007\ntags: [a]\n---\n");
+        write("b/two.md", "---\nid: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0007\ntags: [a]\n---\n");
+        write("c/three.md", "---\nid: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0007\ntags: [broken\n---\n"); // META_ERROR여도 id를 읽는다
+        write("d/other.md", "---\nid: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0008\ntags: [a]\n---\n");
 
         FolderIndex index = reader.read(root);
 
-        assertThat(index.filesById().get("c-0007")).extracting(NoteFile::relativePath)
+        assertThat(index.filesById().get("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0007")).extracting(NoteFile::relativePath)
                 .containsExactly("a/one.md", "b/two.md", "c/three.md");
-        assertThat(index.filesById().get("c-0008")).hasSize(1);
+        assertThat(index.filesById().get("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0008")).hasSize(1);
     }
 
     @Test
@@ -200,8 +201,96 @@ class StudyFolderReaderTest {
     }
 
     @Test
+    void 옛_c_형식과_대문자_UUID_id는_FOREIGN_ID() throws Exception {
+        write("old.md", "---\nid: c-0007\ntags: [a]\n---\n본문");
+        write("upper.md", "---\nid: 3F2B8C1E-9A4D-4E7B-B1C2-7D9E0F6A5B34\ntags: [a]\n---\n본문");
+
+        FolderIndex index = reader.read(root);
+
+        for (String name : List.of("old.md", "upper.md")) {
+            NoteFile f = file(index, name);
+            assertThat(f.state()).as(name).isEqualTo(NoteState.FOREIGN_ID);
+            assertThat(f.id()).as(name).isNull();
+            assertThat(f.errorMessage()).as(name).isEqualTo(StudyFolderReader.FOREIGN_ID_MESSAGE);
+        }
+        assertThat(StudyFolderReader.FOREIGN_ID_MESSAGE).isEqualTo(
+                "id 형식이 맞지 않습니다. 소문자 UUID여야 합니다. 예: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a5b34");
+    }
+
+    @Test
+    void 다른_항목의_여러_줄_값_안의_id_줄은_REGISTERED가_아니라_META_ERROR이고_id는_null() throws Exception {
+        write("phantom.md", "---\ntitle: \"abc\nid: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a5b34\n\"\ntags: [Java]\n---\n본문");
+
+        FolderIndex index = reader.read(root);
+
+        NoteFile f = file(index, "phantom.md");
+        assertThat(f.state()).isEqualTo(NoteState.META_ERROR);
+        assertThat(f.id()).isNull();
+        assertThat(f.errorMessage()).isEqualTo(FrontMatterParser.SHAPE_ERROR);
+        assertThat(index.filesById()).isEmpty();
+    }
+
+    @Test
+    void 학습_폴더가_심볼릭_링크여도_실제_폴더의_파일을_읽는다() throws Exception {
+        Path real = root.resolve("real");
+        Files.createDirectories(real.resolve("sub"));
+        Files.writeString(real.resolve("sub/note.md"), "---\nid: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a5b34\ntags: [a]\n---\n");
+        Path link = root.resolve("link");
+        try {
+            Files.createSymbolicLink(link, real);
+        } catch (UnsupportedOperationException | java.io.IOException | SecurityException e) {
+            Assumptions.assumeTrue(false, "심볼릭 링크를 만들 수 없는 환경: " + e);
+        }
+
+        FolderIndex index = reader.read(link);
+
+        assertThat(index.isFound()).isTrue();
+        assertThat(index.files()).extracting(NoteFile::relativePath).containsExactly("sub/note.md");
+        assertThat(index.files().get(0).state()).isEqualTo(NoteState.REGISTERED);
+    }
+
+    @Test
+    void 정션_루트도_읽는다_회귀() throws Exception {
+        // 정션 루트는 toRealPath 없이도 걷는다. toRealPath를 증명하는 테스트가 아니라 회귀 확인이다.
+        Assumptions.assumeTrue(System.getProperty("os.name").toLowerCase().contains("win"), "Windows 전용");
+        Path real = root.resolve("real");
+        Files.createDirectories(real);
+        Files.writeString(real.resolve("a.md"), "본문");
+        Path junction = makeJunction(root.resolve("junction"), real);
+
+        FolderIndex index = reader.read(junction);
+
+        assertThat(index.files()).extracting(NoteFile::relativePath).containsExactly("a.md");
+    }
+
+    @Test
+    void 하위_폴더가_정션이면_따라가지_않는다() throws Exception {
+        Path study = root.resolve("study");
+        Files.createDirectories(study);
+        Files.writeString(study.resolve("keep.md"), "본문");
+        Path outside = root.resolve("outside");
+        Files.createDirectories(outside);
+        Files.writeString(outside.resolve("secret.md"), "본문");
+        makeJunction(study.resolve("linked"), outside);
+
+        FolderIndex index = reader.read(study);
+
+        assertThat(index.files()).extracting(NoteFile::relativePath).containsExactly("keep.md");
+    }
+
+    /** Windows에서 mklink /J로 정션을 만든다. 만들 수 없으면 테스트를 건너뛴다. */
+    private static Path makeJunction(Path link, Path target) throws Exception {
+        Assumptions.assumeTrue(System.getProperty("os.name").toLowerCase().contains("win"), "Windows 전용");
+        Process p = new ProcessBuilder("cmd", "/c", "mklink", "/J", link.toString(), target.toString())
+                .redirectErrorStream(true).start();
+        p.getInputStream().readAllBytes();
+        Assumptions.assumeTrue(p.waitFor() == 0 && Files.isDirectory(link), "정션을 만들 수 없는 환경");
+        return link;
+    }
+
+    @Test
     void 태그는_한_파일_안에서_중복을_합친다() throws Exception {
-        write("t.md", "---\nid: c-0001\ntags: [Java, java, JAVA]\n---\n");
+        write("t.md", "---\nid: 3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a0001\ntags: [Java, java, JAVA]\n---\n");
         assertThat(file(reader.read(root), "t.md").tags()).isEqualTo(List.of("Java"));
     }
 }

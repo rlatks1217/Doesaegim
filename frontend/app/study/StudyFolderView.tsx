@@ -13,6 +13,8 @@ import {
 } from "../_lib/studyFolder";
 
 const GENERAL_ERROR = "서버에 연결하지 못했습니다.";
+// 서버가 응답은 했지만 실패한 경우(예: 읽은 결과를 DB에 반영하지 못함). 목록은 보여 주지 않는다.
+const READ_ERROR = "학습 폴더를 읽지 못했습니다. 잠시 뒤 새로고침하세요.";
 
 type Group = { folder: string; files: StudyFile[] };
 
@@ -73,7 +75,7 @@ export default function StudyFolderView() {
         setGeneralError(null);
       } else {
         setData(null);
-        setGeneralError(GENERAL_ERROR);
+        setGeneralError(res.ok ? GENERAL_ERROR : READ_ERROR);
       }
     } catch {
       setData(null);
@@ -89,7 +91,7 @@ export default function StudyFolderView() {
         const body: unknown = res.ok ? await res.json() : null;
         if (cancelled) return;
         if (isStudyFolderResponse(body)) setData(body);
-        else setGeneralError(GENERAL_ERROR);
+        else setGeneralError(res.ok ? GENERAL_ERROR : READ_ERROR);
       } catch {
         if (!cancelled) setGeneralError(GENERAL_ERROR);
       } finally {
