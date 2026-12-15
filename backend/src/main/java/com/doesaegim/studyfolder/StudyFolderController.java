@@ -1,6 +1,10 @@
 package com.doesaegim.studyfolder;
 
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -50,6 +54,20 @@ public class StudyFolderController {
     @GetMapping("/register-form")
     public RegisterFormResponse registerForm(@RequestParam("path") String path) {
         return service.registerForm(path);
+    }
+
+    /** 파일을 휴지통으로 보낸다. 해당하면 개념도 삭제 표시한다. */
+    @DeleteMapping("/file")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteFile(@RequestParam("path") String path, @RequestParam("hash") String hash) {
+        service.deleteFile(path, hash);
+    }
+
+    /** "기록을 찾을 수 없음" 개념을 정리한다. */
+    @DeleteMapping("/missing-concepts/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteMissingConcept(@PathVariable("id") String id) {
+        service.deleteMissingConcept(id);
     }
 
     @PostMapping("/register")

@@ -44,6 +44,16 @@ public class Concept extends BaseTimeEntity {
         }
     }
 
+    /** 툴의 삭제 버튼으로 삭제한 시각을 기록한다. */
+    public void markDeleted(LocalDateTime now) {
+        this.deleteDt = now;
+    }
+
+    /** 같은 id의 파일이 학습 폴더에 다시 나타났을 때 삭제 표시를 되돌린다. */
+    public void revive() {
+        this.deleteDt = null;
+    }
+
     public String getId() {
         return id;
     }

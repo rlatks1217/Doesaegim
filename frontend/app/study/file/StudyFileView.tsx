@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import styles from "./file.module.css";
 import NoteBody from "./NoteBody";
@@ -21,6 +21,9 @@ import {
 const GENERAL_ERROR = "서버에 연결하지 못했습니다.";
 const FOLDER_NOT_FOUND = "학습 폴더를 찾을 수 없습니다.";
 const HASH_MISMATCH_PREFIX = "다른 곳에서 파일이 바뀌었습니다";
+const DELETE_HASH_MISMATCH_PREFIX = "파일이 바뀌었습니다";
+const DELETE_ERROR =
+  "삭제 중 오류가 났습니다. 학습 폴더를 새로고침해 상태를 확인하세요.";
 
 type Failure = { status: number; message: string; field: string | null };
 type Result<T> = { ok: true; data: T } | { ok: false; error: Failure };
@@ -55,6 +58,28 @@ async function request<T>(
     return { ok: false, error: { status: 0, message: GENERAL_ERROR, field: null } };
   } catch {
     return { ok: false, error: { status: 0, message: GENERAL_ERROR, field: null } };
+  }
+}
+
+// DELETE 요청. 성공(204)은 본문이 없다. 실패는 서버 message를 그대로 쓴다.
+async function requestNoContent(
+  url: string,
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  try {
+    const res = await fetch(url, { method: "DELETE" });
+    if (res.ok) return { ok: true };
+    // 500은 파일은 휴지통에 갔는데 DB 반영이 실패한 경우일 수 있다. Spring 기본 본문의 문구 대신 고정 안내를 보여 준다.
+    if (res.status >= 500) return { ok: false, message: DELETE_ERROR };
+    let body: unknown = null;
+    try {
+      body = await res.json();
+    } catch {
+      body = null;
+    }
+    if (isMessageResponse(body)) return { ok: false, message: body.message };
+    return { ok: false, message: DELETE_ERROR };
+  } catch {
+    return { ok: false, message: GENERAL_ERROR };
   }
 }
 
@@ -215,7 +240,11 @@ function FileScreen({ path }: { path: string }) {
   const [formError, setFormError] = useState<string | null>(null);
   const [tagError, setTagError] = useState<string | null>(null);
 
-  const fileUrl = `/api/study-folder/file?path=${encodeURIComponent(path)}`;
+  const router = useRouter();
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const fileUrl =`/api/study-folder/file?path=${encodeURIComponent(path)}`;
 
   useEffect(() => {
     let cancelled = false;
@@ -346,9 +375,35 @@ function FileScreen({ path }: { path: string }) {
     setEditSaving(false);
   }
 
+  async function handleDelete() {
+    if (!file) return;
+    const lines = ["이 파일을 휴지통으로 보낼까요?", `파일: ${file.path}`];
+    const hasConcept = file.state === "REGISTERED" || file.state === "INCOMPLETE";
+    if (hasConcept) {
+      if (file.conceptName) lines.push(`개념: ${file.conceptName}`);
+      lines.push(
+        "개념은 학습 폴더 목록에서 사라집니다. 휴지통에서 파일을 복원하면 다시 나타납니다.",
+      );
+    }
+    if (!window.confirm(lines.join("\n"))) return;
+    setDeleting(true);
+    setDeleteError(null);
+    setSuccess(null);
+    const r = await requestNoContent(
+      `/api/study-folder/file?path=${encodeURIComponent(file.path)}&hash=${encodeURIComponent(file.hash)}`,
+    );
+    if (r.ok) {
+      router.replace("/study");
+      return;
+    }
+    setDeleteError(r.message);
+    setDeleting(false);
+  }
+
   async function reload() {
     closeForm();
     setSuccess(null);
+    setDeleteError(null);
     const r = await request(fileUrl, undefined, isStudyFileDetail);
     if (r.ok) {
       setFile(r.data);
@@ -445,23 +500,51 @@ function FileScreen({ path }: { path: string }) {
           )}
           {success && <p className={styles.success}>{success}</p>}
 
-          {canEdit && !form && !editing && (
-            <p>
-              <button type="button" className={styles.subButton} onClick={openEdit}>
-                고치기
+          {!form && !editing && (
+            <div className={styles.actions}>
+              {canEdit && (
+                <button type="button" className={styles.subButton}
+                  disabled={deleting}
+                  onClick={openEdit}
+                >
+                  고치기
+                </button>
+              )}
+              {file.state === "UNREGISTERED" && (
+                <button
+                  type="button"
+                  className={styles.button}
+                  disabled={opening || deleting}
+                  onClick={openForm}
+                >
+                  {opening ? "불러오는 중…" : "등록"}
+                </button>
+              )}
+              <button
+                type="button"
+                className={styles.subButton}
+                disabled={deleting || opening}
+                onClick={handleDelete}
+              >
+                {deleting ? "삭제 중…" : "삭제"}
               </button>
-            </p>
+            </div>
           )}
 
-          {file.state === "UNREGISTERED" && !form && !editing && (
-            <button
-              type="button"
-              className={styles.button}
-              disabled={opening}
-              onClick={openForm}
-            >
-              {opening ? "불러오는 중…" : "등록"}
-            </button>
+          {!form && !editing && deleteError && (
+            <div className={styles.formError}>
+              <ErrorLine message={deleteError} />
+              {deleteError.startsWith(DELETE_HASH_MISMATCH_PREFIX) && (
+                <button
+                  type="button"
+                  className={styles.subButton}
+                  onClick={reload}
+                  disabled={deleting}
+                >
+                  다시 불러오기
+                </button>
+              )}
+            </div>
           )}
 
           {file.state === "UNREGISTERED" && !form && !editing && formError && (

@@ -46,7 +46,7 @@ class StudyFolderRegisterTest {
     void setUp() throws Exception {
         root = base.resolve("study");
         Files.createDirectories(root);
-        service = new StudyFolderService(settings, concepts, new StudyFolderReader(), sync);
+        service = new StudyFolderService(settings, concepts, new StudyFolderReader(), sync, mock(ConceptDeleteService.class));
         when(concepts.findByDeleteDtIsNullOrderByIdAsc()).thenReturn(List.of());
         when(settings.findById(AppPathSetting.SINGLE_ID))
                 .thenReturn(Optional.of(new AppPathSetting(root.toString(), null)));

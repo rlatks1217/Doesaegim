@@ -1,6 +1,7 @@
 package com.doesaegim.studyfolder;
 
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -222,6 +223,56 @@ class StudyFolderControllerTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value("다른 곳에서 파일이 바뀌었습니다. 다시 불러오세요"))
                 .andExpect(jsonPath("$.field").doesNotExist());
+    }
+
+    @Test
+    void DELETE_file은_path와_hash를_넘기고_204를_돌려준다() throws Exception {
+        mvc.perform(delete("/api/study-folder/file").param("path", "a.md").param("hash", HASH))
+                .andExpect(status().isNoContent());
+        org.mockito.Mockito.verify(service).deleteFile("a.md", HASH);
+    }
+
+    @Test
+    void DELETE_file_해시_불일치와_휴지통_실패는_409_message() throws Exception {
+        org.mockito.Mockito.doThrow(StudyFolderException.conflict(StudyFolderException.DELETE_HASH_MISMATCH))
+                .when(service).deleteFile("a.md", "00");
+        mvc.perform(delete("/api/study-folder/file").param("path", "a.md").param("hash", "00"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("파일이 바뀌었습니다. 다시 읽은 뒤 삭제하세요"));
+
+        org.mockito.Mockito.doThrow(StudyFolderException.conflict(StudyFolderException.TRASH_FAILED))
+                .when(service).deleteFile("b.md", HASH);
+        mvc.perform(delete("/api/study-folder/file").param("path", "b.md").param("hash", HASH))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message")
+                        .value("휴지통으로 보낼 수 없어 지우지 않았습니다. 다른 프로그램이 파일을 쓰고 있지 않은지 확인하세요."));
+    }
+
+    @Test
+    void DELETE_file_없는_파일은_404() throws Exception {
+        org.mockito.Mockito.doThrow(StudyFolderException.notFound(StudyFolderException.FILE_NOT_FOUND))
+                .when(service).deleteFile("nope.md", HASH);
+        mvc.perform(delete("/api/study-folder/file").param("path", "nope.md").param("hash", HASH))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("파일을 찾을 수 없습니다."));
+    }
+
+    @Test
+    void DELETE_missing_concepts는_204와_404_409를_돌려준다() throws Exception {
+        mvc.perform(delete("/api/study-folder/missing-concepts/id-1")).andExpect(status().isNoContent());
+        org.mockito.Mockito.verify(service).deleteMissingConcept("id-1");
+
+        org.mockito.Mockito.doThrow(StudyFolderException.notFound(StudyFolderException.CONCEPT_NOT_FOUND))
+                .when(service).deleteMissingConcept("id-2");
+        mvc.perform(delete("/api/study-folder/missing-concepts/id-2"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("개념을 찾을 수 없습니다."));
+
+        org.mockito.Mockito.doThrow(StudyFolderException.conflict(StudyFolderException.CONCEPT_HAS_FILE))
+                .when(service).deleteMissingConcept("id-3");
+        mvc.perform(delete("/api/study-folder/missing-concepts/id-3"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("이 개념의 파일이 학습 폴더에 있습니다. 새로고침하세요."));
     }
 
     @Test

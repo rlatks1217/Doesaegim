@@ -7,7 +7,9 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 public class DoesaegimApplication {
 
 	public static void main(String[] args) {
-		SpringApplication.run(DoesaegimApplication.class, args);
+		SpringApplication app = new SpringApplication(DoesaegimApplication.class);
+		app.setHeadless(false); // java.awt.Desktop으로 휴지통을 쓰려면 필요하다
+		app.run(args);
 	}
 
 }

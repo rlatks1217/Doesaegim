@@ -33,17 +33,20 @@ public class StudyFolderService {
     private final ConceptRepository concepts;
     private final StudyFolderReader reader;
     private final ConceptSyncService conceptSync;
+    private final ConceptDeleteService conceptDelete;
 
     private final AtomicReference<FolderIndex> current = new AtomicReference<>();
     /** 폴더를 동시에 두 번 읽지 않게 한다. */
     private final Object readLock = new Object();
 
     public StudyFolderService(AppPathSettingRepository settings, ConceptRepository concepts,
-                              StudyFolderReader reader, ConceptSyncService conceptSync) {
+                              StudyFolderReader reader, ConceptSyncService conceptSync,
+                              ConceptDeleteService conceptDelete) {
         this.settings = settings;
         this.concepts = concepts;
         this.reader = reader;
         this.conceptSync = conceptSync;
+        this.conceptDelete = conceptDelete;
     }
 
     /** 지금 색인을 돌려준다. 다시 읽지 않는다. 한 번도 만들지 않았으면 이때 만든다. */
@@ -230,6 +233,62 @@ public class StudyFolderService {
             FolderIndex updated = replace(index, after);
             current.set(updated);
             return NoteFileResponse.of(after, conflictPaths(updated, after), writtenBytes);
+        }
+    }
+
+    /**
+     * 파일을 휴지통으로 보낸다. 경로 확인 → 파일 읽기 → 해시 비교 → 대상 판단 → (delete_dt 기록 + 휴지통, 한 트랜잭션) →
+     * 색인에서 그 파일 줄 제거. 트랜잭션은 conceptDelete 호출이 끝날 때 커밋되고, 그동안 readLock을 쥐고 있다.
+     */
+    public void deleteFile(String path, String hash) {
+        synchronized (readLock) {
+            FolderIndex index = loadedIndex();
+            Path root = requireRoot(index);
+            Path file = requireNote(root, path);
+            String relativePath = StudyFolderReader.relativePath(root, file);
+
+            byte[] bytes = readBytes(file);
+            NoteFile before = reader.describe(relativePath, file.getFileName().toString(), bytes);
+            if (!sameHash(hash, before.hash())) {
+                throw StudyFolderException.conflict(StudyFolderException.DELETE_HASH_MISMATCH);
+            }
+
+            // 형식에 맞는 id를 읽을 수 있고(META_ERROR 포함) 이 파일 말고 그 id를 가진 파일이 없으면 개념 행도 삭제 표시한다
+            String conceptId = before.id();
+            if (conceptId != null && index.filesById().getOrDefault(conceptId, List.of()).stream()
+                    .anyMatch(f -> !f.relativePath().equals(relativePath))) {
+                conceptId = null; // id 충돌: 나머지 파일이 그 개념을 계속 쓴다
+            }
+
+            try {
+                conceptDelete.deleteFile(file, conceptId);
+            } catch (StudyFolderException e) {
+                throw e; // 휴지통 실패 등. 파일은 그대로이고 DB는 되돌려졌다
+            } catch (RuntimeException e) {
+                if (!Files.exists(file)) {
+                    // 파일은 휴지통에 갔는데 커밋이 실패했다. 탐색기에서 지운 것과 같은 상태가 된다(데이터 설계 9절)
+                    log.error("파일은 휴지통으로 보냈지만 DB 반영에 실패했습니다: {}", relativePath, e);
+                    removeFromIndex(index, relativePath);
+                }
+                throw e;
+            }
+            removeFromIndex(index, relativePath);
+        }
+    }
+
+    /** "기록을 찾을 수 없음" 개념을 정리한다(delete_dt 기록). 파일은 건드리지 않는다. */
+    public void deleteMissingConcept(String id) {
+        synchronized (readLock) {
+            FolderIndex index = loadedIndex();
+            Concept concept = concepts.findById(id).filter(c -> c.getDeleteDt() == null).orElse(null);
+            if (concept == null) {
+                throw StudyFolderException.notFound(StudyFolderException.CONCEPT_NOT_FOUND);
+            }
+            requireRoot(index); // 폴더에 접근할 수 없으면 파일이 없는 건지 알 수 없다
+            if (index.filesById().containsKey(id)) {
+                throw StudyFolderException.conflict(StudyFolderException.CONCEPT_HAS_FILE);
+            }
+            conceptDelete.markDeleted(id);
         }
     }
 

@@ -168,7 +168,7 @@ class ConceptSyncServiceTest {
     }
 
     @Test
-    void delete_dt가_있는_행은_건드리지_않는다() throws Exception {
+    void delete_dt가_있는_행의_id를_가진_파일이_1개_나타나면_되살리고_이름과_경로를_갱신한다() throws Exception {
         Concept deleted = repository.saveAndFlush(new Concept("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a9112", "삭제된 개념", "old.md"));
         markDeleted(deleted);
         write("new/새 이름.md", registered("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a9112"));
@@ -176,9 +176,38 @@ class ConceptSyncServiceTest {
         syncFolder();
 
         Concept c = row("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a9112");
+        assertThat(c.getDeleteDt()).isNull();
+        assertThat(c.getConceptName()).isEqualTo("새 이름");
+        assertThat(c.getLastKnownPath()).isEqualTo("new/새 이름.md");
+    }
+
+    @Test
+    void delete_dt가_있는_행의_id를_가진_파일이_2개_이상이면_되살리되_이름과_경로는_그대로다() throws Exception {
+        Concept deleted = repository.saveAndFlush(new Concept("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a9116", "삭제된 개념", "old.md"));
+        markDeleted(deleted);
+        write("a/하나.md", registered("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a9116"));
+        write("b/둘.md", registered("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a9116"));
+
+        syncFolder();
+
+        Concept c = row("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a9116");
+        assertThat(c.getDeleteDt()).isNull();
         assertThat(c.getConceptName()).isEqualTo("삭제된 개념");
         assertThat(c.getLastKnownPath()).isEqualTo("old.md");
+    }
+
+    @Test
+    void delete_dt가_있는_행의_id를_가진_파일이_없으면_delete_dt를_그대로_둔다() throws Exception {
+        Concept deleted = repository.saveAndFlush(new Concept("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a9117", "삭제된 개념", "old.md"));
+        markDeleted(deleted);
+        write("other.md", registered("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a9118"));
+
+        syncFolder();
+
+        Concept c = row("3f2b8c1e-9a4d-4e7b-b1c2-7d9e0f6a9117");
         assertThat(c.getDeleteDt()).isNotNull();
+        assertThat(c.getConceptName()).isEqualTo("삭제된 개념");
+        assertThat(c.getLastKnownPath()).isEqualTo("old.md");
     }
 
     @Test
@@ -194,11 +223,8 @@ class ConceptSyncServiceTest {
                 .isSorted();
     }
 
-    /** delete_dt를 쓰는 변경 메서드는 아직 없다(기록 삭제는 다음 기능). 테스트에서만 필드를 직접 채운다. */
-    private void markDeleted(Concept concept) throws Exception {
-        var field = Concept.class.getDeclaredField("deleteDt");
-        field.setAccessible(true);
-        field.set(concept, LocalDateTime.now());
+    private void markDeleted(Concept concept) {
+        concept.markDeleted(LocalDateTime.now());
         repository.flush();
     }
 }

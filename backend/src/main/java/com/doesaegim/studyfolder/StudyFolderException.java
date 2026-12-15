@@ -9,6 +9,12 @@ public class StudyFolderException extends RuntimeException {
     static final String FILE_NOT_FOUND = "파일을 찾을 수 없습니다.";
     static final String NOT_UNREGISTERED = "아직 등록되지 않은 기록만 등록할 수 있습니다.";
     static final String HASH_MISMATCH = "다른 곳에서 파일이 바뀌었습니다. 다시 불러오세요";
+    static final String DELETE_HASH_MISMATCH = "파일이 바뀌었습니다. 다시 읽은 뒤 삭제하세요";
+    static final String NO_RECYCLE_BIN =
+            "학습 폴더가 내장 디스크에 있지 않아(네트워크·USB 등) 휴지통을 쓸 수 없습니다. 탐색기에서 지우세요.";
+    static final String TRASH_FAILED = "휴지통으로 보낼 수 없어 지우지 않았습니다. 다른 프로그램이 파일을 쓰고 있지 않은지 확인하세요.";
+    static final String CONCEPT_NOT_FOUND = "개념을 찾을 수 없습니다.";
+    static final String CONCEPT_HAS_FILE = "이 개념의 파일이 학습 폴더에 있습니다. 새로고침하세요.";
     static final String UNSAFE_META = "메타정보를 안전하게 쓸 수 없어 저장하지 않았습니다.";
     static final String WRITE_FAILED = "다른 프로그램이 파일을 쓰고 있습니다. 다시 시도하세요";
     static final String EDIT_UNREADABLE = "UTF-8 문서가 아니어서 고칠 수 없습니다.";

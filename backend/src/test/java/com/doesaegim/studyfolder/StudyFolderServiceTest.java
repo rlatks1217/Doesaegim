@@ -34,7 +34,7 @@ class StudyFolderServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new StudyFolderService(settings, concepts, reader, sync);
+        service = new StudyFolderService(settings, concepts, reader, sync, mock(ConceptDeleteService.class));
         when(concepts.findByDeleteDtIsNullOrderByIdAsc()).thenReturn(List.of());
     }
 

@@ -7,7 +7,9 @@ import {
   STATE_LABELS,
   fileNameOf,
   folderOf,
+  isMessageResponse,
   isStudyFolderResponse,
+  type MissingConcept,
   type StudyFile,
   type StudyFolderResponse,
 } from "../_lib/studyFolder";
@@ -15,6 +17,8 @@ import {
 const GENERAL_ERROR = "서버에 연결하지 못했습니다.";
 // 서버가 응답은 했지만 실패한 경우(예: 읽은 결과를 DB에 반영하지 못함). 목록은 보여 주지 않는다.
 const READ_ERROR = "학습 폴더를 읽지 못했습니다. 잠시 뒤 새로고침하세요.";
+const DELETE_ERROR =
+  "삭제 중 오류가 났습니다. 학습 폴더를 새로고침해 상태를 확인하세요.";
 
 type Group = { folder: string; files: StudyFile[] };
 
@@ -67,6 +71,8 @@ export default function StudyFolderView() {
   const [refreshing, setRefreshing] = useState(false);
   const [data, setData] = useState<StudyFolderResponse | null>(null);
   const [generalError, setGeneralError] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   async function load(url: string, init?: RequestInit): Promise<void> {
     try {
@@ -107,8 +113,40 @@ export default function StudyFolderView() {
 
   async function handleRefresh() {
     setRefreshing(true);
+    setDeleteError(null);
     await load("/api/study-folder/refresh", { method: "POST" });
     setRefreshing(false);
+  }
+
+  async function handleDeleteMissing(m: MissingConcept) {
+    if (
+      !window.confirm(
+        `‘${m.conceptName}’를 목록에서 지울까요?\n파일은 이미 학습 폴더에 없습니다. 같은 파일을 학습 폴더에 다시 넣으면 다시 나타납니다.`,
+      )
+    )
+      return;
+    setDeletingId(m.id);
+    setDeleteError(null);
+    try {
+      const res = await fetch(
+        `/api/study-folder/missing-concepts/${encodeURIComponent(m.id)}`,
+        { method: "DELETE" },
+      );
+      if (res.ok) {
+        await load("/api/study-folder");
+      } else {
+        let body: unknown = null;
+        try {
+          body = await res.json();
+        } catch {
+          body = null;
+        }
+        setDeleteError(isMessageResponse(body) ? body.message : DELETE_ERROR);
+      }
+    } catch {
+      setDeleteError(GENERAL_ERROR);
+    }
+    setDeletingId(null);
   }
 
   const groups = data ? groupByFolder(data.files) : [];
@@ -132,6 +170,12 @@ export default function StudyFolderView() {
       {generalError && (
         <p role="alert" className={styles.error}>
           {generalError}
+        </p>
+      )}
+
+      {deleteError && (
+        <p role="alert" className={styles.error}>
+          {deleteError}
         </p>
       )}
 
@@ -168,11 +212,21 @@ export default function StudyFolderView() {
                 {data.missingConcepts.map((m) => {
                   const folder = m.lastKnownPath ? folderOf(m.lastKnownPath) : "";
                   return (
-                    <li key={m.id} className={styles.item}>
-                      {m.conceptName}
-                      {folder !== "" && (
-                        <span className={styles.muted}> ({folder} 폴더)</span>
-                      )}
+                    <li key={m.id} className={`${styles.item} ${styles.row}`}>
+                      <span>
+                        {m.conceptName}
+                        {folder !== "" && (
+                          <span className={styles.muted}> ({folder} 폴더)</span>
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        className={styles.smallButton}
+                        disabled={deletingId !== null}
+                        onClick={() => handleDeleteMissing(m)}
+                      >
+                        {deletingId === m.id ? "삭제 중…" : "삭제"}
+                      </button>
                     </li>
                   );
                 })}

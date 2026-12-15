@@ -42,7 +42,11 @@ public class ConceptSyncService {
             Concept concept = existing.get(id);
 
             if (concept != null) {
-                if (files.size() == 1 && concept.getDeleteDt() == null && fits(first)) {
+                if (concept.getDeleteDt() != null) {
+                    // 삭제한 개념의 id를 가진 파일이 학습 폴더에 다시 나타났다(휴지통 복원이든 다른 곳에서 넣었든 구분하지 않는다)
+                    concept.revive();
+                }
+                if (files.size() == 1 && fits(first)) {
                     concept.syncNameAndPath(first.conceptName(), first.relativePath());
                 }
                 continue;
