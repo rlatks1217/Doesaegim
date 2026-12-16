@@ -50,7 +50,7 @@ Doesaegim/
 │     │  │  ├─ config/       JPA Auditing 설정
 │     │  │  └─ entity/       create_dt·update_dt를 가진 공통 엔티티
 │     │  ├─ setting/         설정 화면 API (학습 폴더·프로젝트 위치, git·Claude Code 확인)
-│     │  ├─ concept/         concept 테이블 엔티티와 저장소
+│     │  ├─ concept/domain/  concept 테이블 entity와 repository
 │     │  └─ studyfolder/     학습 폴더 탭의 모든 API
 │     └─ resources/
 │        ├─ application.yml
@@ -65,19 +65,35 @@ Doesaegim/
    └─ review/                돌아보기 탭 (비어 있음)
 ```
 
-### `studyfolder` 패키지
-| 클래스 | 하는 일 |
+### 기능 package 안의 구조
+기능별 package(`setting`, `concept`, `studyfolder`) 안을 layer별 하위 package로 나눈다. 테스트도 같은 package 구조를 따른다.
+
+| 하위 package | 들어가는 것 |
 |---|---|
-| `StudyFolderController` / `StudyFolderService` | API 입구와 흐름. 메모리 색인을 들고 있고, 쓰기·읽기가 겹치지 않게 잠근다 |
-| `StudyFolderReader` | 폴더의 `.md` 파일을 읽어 메모리 색인(`FolderIndex`, `NoteFile`)을 만든다 |
-| `StudyFolderStartupReader` | 서버가 켜질 때 한 번 읽는다 |
-| `FrontMatterParser` / `FrontMatterWriter` | front matter의 `id`·`tags` 줄을 읽고 고쳐 쓴다 |
-| `NoteText` / `NoteEditor` | 파일을 BOM·front matter·본문으로 나누고, 본문·태그 저장 결과를 만든다 |
-| `NoteFilePaths` | 화면이 보낸 경로가 학습 폴더 안인지 확인한다 |
-| `NoteState` | 파일 상태 (등록됨, 아직 등록되지 않은 기록, 메타정보가 깨짐 …) |
-| `TagSuggester` | 태그 자동완성 후보와 등록할 때 미리 채우는 태그 |
-| `ConceptSyncService` | 읽은 결과로 concept 테이블을 맞춘다 (새 행, 이름·경로 갱신, 되살리기) |
-| `ConceptDeleteService` / `FileTrash` / `DesktopFileTrash` | 삭제. 파일은 휴지통으로 보내고, 내장 디스크가 아니면 막는다 |
+| `controller/` | REST API 입구 (`@RestController`) |
+| `service/` | 비즈니스 로직과 트랜잭션 |
+| `dto/` | API 요청·응답 record |
+| `domain/` | entity, repository, 도메인 값(enum, record) |
+| `exception/` | 기능의 예외와 `@RestControllerAdvice` |
+| 그 밖 (`studyfolder`만) | `file/`, `frontmatter/`, `trash/`: 파일 읽기·쓰기, front matter 처리, 휴지통 연동 |
+
+### `studyfolder` package
+| package | 클래스 | 하는 일 |
+|---|---|---|
+| `controller` | `StudyFolderController` | 학습 폴더 탭의 API 입구 |
+| `service` | `StudyFolderService` | 흐름. 메모리 색인을 들고 있고, 쓰기·읽기가 겹치지 않게 잠근다 |
+| `service` | `StudyFolderStartupReader` | 서버가 켜질 때 한 번 읽는다 |
+| `service` | `TagSuggester` | 태그 자동완성 후보와 등록할 때 미리 채우는 태그 |
+| `service` | `ConceptSyncService` | 읽은 결과로 concept 테이블을 맞춘다 (새 행, 이름·경로 갱신, 되살리기) |
+| `service` | `ConceptDeleteService` | 삭제 트랜잭션. `delete_dt`를 쓰고 파일을 휴지통으로 보낸다 |
+| `domain` | `FolderIndex`, `NoteFile`, `NoteState` | 메모리 색인과 파일 상태 (등록됨, 아직 등록되지 않은 기록, 메타정보가 깨짐 …) |
+| `file` | `StudyFolderReader` | 폴더의 `.md` 파일을 읽어 메모리 색인을 만든다 |
+| `file` | `NoteText` / `NoteEditor` | 파일을 BOM·front matter·본문으로 나누고, 본문·태그 저장 결과를 만든다 |
+| `file` | `NoteFilePaths` | 화면이 보낸 경로가 학습 폴더 안인지 확인한다 |
+| `frontmatter` | `FrontMatterParser` / `FrontMatterWriter` | front matter의 `id`·`tags` 줄을 읽고 고쳐 쓴다 |
+| `trash` | `FileTrash` / `DesktopFileTrash` | 파일을 휴지통으로 보낸다. 내장 디스크가 아니면 막는다 |
+
+- `ConceptSyncService`, `ConceptDeleteService`는 concept 테이블을 다루지만 `studyfolder/service`에 둔다. 둘 다 `FolderIndex`를 쓰므로, `concept`으로 옮기면 두 package가 서로를 import하게 된다.
 
 ## 설계 문서
 기획서, 기능 정의, 데이터 설계는 `docs/`에 두고 git에는 올리지 않는다.
